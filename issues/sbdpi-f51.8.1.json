@@ -19,8 +19,8 @@
   "labels": [],
   "parent": "sbdpi-f51.8",
   "priority": 2,
-  "status": "open",
+  "status": "deferred",
   "title": "Detect and render long inactivity gaps and resumed-work markers",
   "type": "task",
-  "updated_at": "2026-04-18T06:39:10Z"
+  "updated_at": "2026-12-23T22:44:55Z"
 }
