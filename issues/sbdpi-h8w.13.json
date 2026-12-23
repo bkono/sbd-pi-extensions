@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "sbdpi-h8w.5"
+  ],
   "blocks": [],
   "created": "2026-12-23T22:44:50Z",
   "description": "Wire the branch skill selector to real Pi discovery, raw tail and omission intent. Set the single built-in skill budget to 24k local tokens. Preserve authority and user arguments. Rebuild from branch evidence at activation, reflection, compaction, day change and state reconstruction. Cache between changes. Provide retained, raw and evicted facts to the request and diagnostics owners.\n\nOwn packages/pi-om-extension/src/ (index.ts, runtime.ts, context.ts, config.ts and private publication fixtures, __tests__/skill-publication.test.ts).\nRequires sbdpi-h8w.5, sbdpi-h8w.12. OM-2 · Read `git show beadwork:attachments/sbdpi-h8w/pi-om-punch-list.md` including Delivery contract and Left out on purpose. One scope, no compatibility. Synthetic data and isolated homes only unless separately approved.\n\n## Predicate\nProvider input has one effective copy of each eligible omitted load, names missing evictions, stays stable between changes and contains no other branch’s instructions.\n\n## Evidence\nRun `npm run test -w @solvedbydev/pi-om-extension -- skill-publication.test.ts`. Capture requests and reconstruction count across read, changed reread, expansion, eviction, reload, activation, reflection, paused native and OM compaction with a kept load, rollover, restart, fork and rewind. Compare bytes, effective authority, zero-budget behavior and raw vs injected totals. Check no repeated scans on ordinary requests.",
