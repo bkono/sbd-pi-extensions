@@ -17,11 +17,15 @@
     {
       "text": "Provisional d824748 on om2/task-5. Not accepted: root tests red on sbdpi-xct; independent review underway. Reapply on green base and gate before integration.",
       "timestamp": "2026-12-23T23:18:21Z"
+    },
+    {
+      "text": "Accepted om2/skills 6c03593d96b2f8af7c8844f0d39e1407b502a505 on d0ca877. Native path and context-edit replacement review findings resolved. 9 focused and 2383 root tests (--maxWorkers=4), lint/typecheck passed /tmp/opencode/om2.S0sOFL/log5/green. Join before .13; retention publication proof remains there.",
+      "timestamp": "2026-12-23T23:37:28Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Reconstruct retained skill instructions from branch evidence",
   "type": "task",
-  "updated_at": "2026-12-23T23:18:21Z"
+  "updated_at": "2026-12-23T23:37:28Z"
 }
