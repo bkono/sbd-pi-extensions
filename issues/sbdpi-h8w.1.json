@@ -19,11 +19,15 @@
     {
       "text": "Review changes required on staged tree 8adb04d. Blocking observe workers can dequeue after pause, generic context_edit wrongly enables recall, and effective mode transitions miss Minions lifecycle outside toggle. Writer fixing and proving all three in g1 on d0b949a.",
       "timestamp": "2026-12-23T23:38:33Z"
+    },
+    {
+      "text": "Accepted ed9f4b5 on d0b949a after checking revised cancellation, OM provenance and unified invalidation. 2394 root tests passed, log1/green. Installed proof .9 next.",
+      "timestamp": "2026-12-23T23:50:18Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Select and pause one parent session with /om:toggle",
   "type": "task",
-  "updated_at": "2026-12-23T23:38:33Z"
+  "updated_at": "2026-12-23T23:50:18Z"
 }
