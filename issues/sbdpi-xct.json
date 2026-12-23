@@ -6,9 +6,15 @@
   "description": "Pi realpath EACCES before queue callback bypasses error mapping. Red root gate on 07907d8 code as nonroot. Preserve serialization, cover registration and write errors deterministically. Independent prerequisite for clean OM-2 gates.",
   "id": "sbdpi-xct",
   "labels": [],
+  "comments": [
+    {
+      "text": "d0ca877 root 2374 passed, lint/typecheck clean, independent review and verification PASS. /tmp/opencode/verify-hashline-evidence/verification.md registered write control fails on 07907d8. Separate OM P1 timing flake under load. https://github.com/bkono/sbd-pi-extensions/pull/25",
+      "timestamp": "2026-12-23T23:35:13Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Hashline write rejects instead of returning permission-denied on inaccessible parents",
   "type": "bug",
-  "updated_at": "2026-12-23T23:17:34Z"
+  "updated_at": "2026-12-23T23:35:13Z"
 }
