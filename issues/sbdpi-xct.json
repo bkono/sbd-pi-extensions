@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-23T23:17:34Z",
+  "description": "Pi realpath EACCES before queue callback bypasses error mapping. Red root gate on 07907d8 code as nonroot. Preserve serialization, cover registration and write errors deterministically. Independent prerequisite for clean OM-2 gates.",
+  "id": "sbdpi-xct",
+  "labels": [],
+  "priority": 1,
+  "status": "open",
+  "title": "Hashline write rejects instead of returning permission-denied on inaccessible parents",
+  "type": "bug",
+  "updated_at": "2026-12-23T23:17:34Z"
+}
