@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "sbdpi-h8w.6"
+  ],
   "blocks": [],
   "created": "2026-12-23T22:44:53Z",
   "description": "Require explicit approval before spend, credentials or access. Do not dispatch paid work on readiness alone. Adapt the grader to actual traces. Use synthetic tasks. Freeze Pi, scenario, observer, tools and common safety envelope for baseline, 100k any-step and 100k wake-only. Use isolated measurement variants only. Keep 07907d8 as reference and document any normalization. Run Sol 6.2 first, then Astra 6.3 and a Claude control. Report missing measurements separately and leave open when inconclusive.\n\nOwn packages/pi-om-extension/scripts/om-eval/, docs/token-calibration.md, src/config.ts and src/__tests__/{om-eval,token-calibration-config,token-calibration-runtime}.test.ts for the measured decision.\nRequires sbdpi-h8w.6, sbdpi-h8w.15, sbdpi-h8w.17. OM-2 · Read `git show beadwork:attachments/sbdpi-h8w/pi-om-punch-list.md` including Delivery contract and Left out on purpose. One scope, no compatibility. Synthetic data and isolated homes only unless separately approved.\n\n## Predicate\nOne built-in shipping threshold is justified by measured quality, cost and latency while retaining OM-2 safeguards. No legacy mode or unsupported Opus divisor extrapolation. A cheaper run losing an instruction or assignment fails.\n\n## Evidence\nReplay the same long tool turn, parallel delegation and idle wake for each profile/model. Record SHAs, repetitions, cold starts, spread, failures, estimate deltas, retained skills, exact responsibilities, rereads, first-result recall, completion, cache-weighted input, observer cost and tail latency. Publish sanitized measurements, weights and rationale. Re-run the OM suite after selection. Escalate conflicting policy evidence before changing intent. With no approval, keep live proof outstanding.",
