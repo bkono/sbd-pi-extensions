@@ -21,11 +21,15 @@
     {
       "text": "Review found missing scenario evidence and ownership relationships, incorrect first-result gate and uncontrolled comparison. Reworking before acceptance. Compare normalized enabled reference with 100k pending any-step vs wake-only at fixed safety, not OM off. Primary weighted input alone does not select shipping policy.",
       "timestamp": "2026-12-23T23:20:33Z"
+    },
+    {
+      "text": "Accepted 8e624f5. Checked final scorer and review regressions for durable multi-entry scope and thinking level comparability. 66 focused tests and 2447 root tests passed; logs /tmp/opencode/om2.S0sOFL/log6/green/review-*. .19 must derive selectedGroup from independent durable coverage, capture effective primary/child thinking and measure real requests.",
+      "timestamp": "2026-12-23T23:56:13Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Grade long-run Pi memory quality and costs reproducibly offline",
   "type": "task",
-  "updated_at": "2026-12-23T23:20:33Z"
+  "updated_at": "2026-12-23T23:56:13Z"
 }
