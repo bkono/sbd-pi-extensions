@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "om2-worker-6",
   "blocked_by": [],
   "blocks": [
     "sbdpi-h8w.19"
@@ -10,8 +10,8 @@
   "labels": [],
   "parent": "sbdpi-h8w",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "Grade long-run Pi memory quality and costs reproducibly offline",
   "type": "task",
-  "updated_at": "2026-12-23T22:44:53Z"
+  "updated_at": "2026-12-23T23:05:00Z"
 }
