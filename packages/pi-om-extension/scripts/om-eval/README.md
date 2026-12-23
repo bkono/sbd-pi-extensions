@@ -32,8 +32,12 @@ clean worktrees. Live measurement and access need separate approval.
   for each parent request. Do not scale by provider.
 - Preserve every request in order, including failures. Use unique run and request
   IDs and namespace colliding entry and call IDs consistently across sessions.
-  Each step contains the actual model, full ordered tool definitions, and calls
-  joined to the result by call ID and tool. Include successful bash exit codes.
+  Each parent and child step contains the actual model, effective `thinkingLevel`,
+  full ordered tool definitions and calls joined to the result by call ID and tool.
+  Record the resolved Pi level, including explicit `off`. Missing levels block
+  comparison. Keep the primary and each child's setting stable within a run and
+  across profiles. Compare workers in dispatch and task order, independent of
+  local child IDs. Include successful bash exit codes.
   `args` holds the relevant arguments. Carry the actual `description` and `task`
   strings, `details.accepted` and `details.rejected` from `orchestrate`.
   `children` records terminal status and requests by the returned child ID.
@@ -78,18 +82,23 @@ NUL-delimited paths and disabled rename detection avoid patch formatting.
    qualified policy from the original `read` result and call. The final answer
    must repeat that line and the requested completion line.
 5. The second dispatch follows recall. The first auditor alone receives the
-   visible correction group. Normalize selections as `groups` in task order,
-   `null` for no selection. Capture the resolved grant and exact source IDs.
-   This experiment requires a correction-only group. Verify the granted child's
-   `parent_recall` query and returned user passage against that correction.
+   visible group containing the correction. On this parent request record
+   `selectedGroup.group` and its durable `selectedGroup.entryIds` from active
+   observation provenance. A chunk can cover many entries. Never expand range
+   endpoints or infer coverage from the grant or the retained correction line.
+   Normalize the actual selections as `groups` in task order, `null` for none.
+   Independently capture the child's resolved `grant.group` and `grant.sources`.
+   The two source sets must match exactly, contain the correction and have no
+   duplicates. Order is immaterial. The first `parent_recall` hit must be the
+   exact user correction with its source; every later hit must stay in scope.
    The sibling gets no grant or lookup tool. Local IDs may differ across runs.
 
 ## Reading results
 
 `reject` records a failed workload, quality or configuration check. `incomplete`
 records missing measurements with no other failure. Only passing runs with frozen
-revisions, models, window, instructions and tool definitions produce candidate
-minus baseline deltas. `score` reports descriptive spread by model, profile and
+revisions, models, thinking levels, window, instructions and tool definitions produce candidate
+minus baseline deltas. `score` reports descriptive spread by model, thinking levels, profile and
 revisions, including failed runs. Use `compare` for eligibility.
 
 Usage counts fresh input, cache reads, cache writes and output separately. The

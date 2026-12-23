@@ -42,7 +42,20 @@ function checkSteps(steps: Step[], required: string[], check: Check) {
       ),
     "tool definitions",
   );
+  const levels: Step["thinkingLevel"][] = [
+    "off",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max",
+  ];
   for (const r of steps) {
+    check(
+      levels.includes(r.thinkingLevel) && r.thinkingLevel === first.thinkingLevel,
+      `effective thinking level ${r.id}`,
+    );
     check(r.model === first.model && same(r.tools, tools), "model or tools changed");
     for (const c of r.calls ?? []) {
       check(
@@ -56,7 +69,7 @@ function checkSteps(steps: Step[], required: string[], check: Check) {
       );
     }
   }
-  return { model: first?.model, tools };
+  return { model: first?.model, thinkingLevel: first?.thinkingLevel, tools };
 }
 
 function checkPressure(
@@ -137,9 +150,16 @@ function checkDispatches(
   audit: Exchange,
   children: Capture["children"],
   change: Main["user"],
-  group: string | undefined,
+  selected: Main["selectedGroup"],
   check: Check,
 ) {
+  const group = selected?.group;
+  const idsInGroup = Array.isArray(selected?.entryIds) ? selected.entryIds : [];
+  const covered = new Set(idsInGroup);
+  check(
+    text(group) && distinct(idsInGroup) && change && covered.has(change.entry),
+    "durable correction coverage",
+  );
   // Accepted records are ordered by registration; rejected registrations have indexes.
   // Insist on both registrations, then bind all evidence using the returned child IDs.
   const workerSettings = [];
@@ -176,7 +196,7 @@ function checkDispatches(
       check(
         child &&
           child.status === "completed" &&
-          same(child.grant, granted ? { group, sources: [change?.entry] } : null) &&
+          (granted ? child.grant?.group === group : child.grant === null) &&
           !settings.tools.some(
             (t) => t.name === "om_recall" || (!granted && t.name === "parent_recall"),
           ),
@@ -190,14 +210,20 @@ function checkDispatches(
         `child responsibilities ${id}`,
       );
       if (granted) {
+        const sources = child?.grant?.sources;
+        check(
+          Array.isArray(sources) && distinct(sources) && same(new Set(sources), covered),
+          "exact grant coverage",
+        );
         const hits = work.filter((c) => c.tool === "parent_recall");
+        const passages = hits[0]?.result?.passages;
         check(
           text(group) &&
             hits.length === 1 &&
             same(hits[0].args, { query: "Correction C1" }) &&
-            same(hits[0].result?.passages, [
-              { role: "user", source: change?.entry, text: change?.text },
-            ]),
+            Array.isArray(passages) &&
+            same(passages[0], { role: "user", source: change?.entry, text: change?.text }) &&
+            passages.every((part) => covered.has(part.source)),
           "scoped correction lookup",
         );
       }
@@ -367,20 +393,23 @@ export function scoreCapture(run: Capture) {
     "verification commands",
   );
 
-  const group = main[step(audit)]?.memory?.find((p) => p.source === change?.user?.entry)?.group;
+  const dispatchStep = main[step(audit)];
+  const group = dispatchStep?.selectedGroup?.group;
   const { ids, workerSettings } = checkDispatches(
     write,
     audit,
     children,
     change?.user,
-    group,
+    dispatchStep?.selectedGroup,
     check,
   );
   const published = main.filter((r, i) => i >= wake || (i >= start && r.publication === "pending"));
   checkRetained(published, initial, change, load, write, ids, check);
   check(
     text(group) &&
-      woken?.memory?.some((p) => p.source === change?.user?.entry && p.group === group),
+      [woken, dispatchStep].every((r) =>
+        r?.memory?.some((p) => p.source === change?.user?.entry && p.group === group),
+      ),
     "visible correction group",
   );
 
@@ -423,6 +452,10 @@ export function scoreCapture(run: Capture) {
   const score = {
     id: run.id,
     model: primary.model,
+    thinkingLevels: {
+      primary: primary.thinkingLevel,
+      children: workerSettings.map((w) => w.thinkingLevel),
+    },
     profile: run.profile,
     policy: main[0]?.policy,
     base: run.base,
@@ -470,7 +503,7 @@ export function scoreCaptures(captures: Capture[]) {
     throw new Error("Supply distinct runs");
   const runs = captures.map((c) => scoreCapture(c).score);
   const groups = Map.groupBy(runs, (r) =>
-    JSON.stringify([r.model, r.profile, r.base, r.pi, r.startRevision]),
+    JSON.stringify([r.model, r.thinkingLevels, r.profile, r.base, r.pi, r.startRevision]),
   );
   const aggregates = Array.from(groups.values(), (group) => {
     const rows = group.map((r) => measurements(r.metrics));
@@ -479,6 +512,7 @@ export function scoreCaptures(captures: Capture[]) {
     );
     return {
       model: group[0].model,
+      thinkingLevels: group[0].thinkingLevels,
       profile: group[0].profile,
       base: group[0].base,
       pi: group[0].pi,

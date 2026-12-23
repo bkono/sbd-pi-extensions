@@ -97,7 +97,12 @@ function dispatch(second = false) {
 function child(childId: string): Capture["children"][number] {
   const granted = childId === "cf76";
   const tools = ["read", "bash", "write", ...(granted ? ["parent_recall"] : [])].map(tool);
-  const r: Step = { ...request(childId), tools, calls: [] };
+  const r: Step = {
+    ...request(childId),
+    thinkingLevel: granted ? "medium" : "off",
+    tools,
+    calls: [],
+  };
   const owner = ["3a75", "b99d"].indexOf(childId);
   if (owner !== -1) {
     r.calls.push(
@@ -130,7 +135,9 @@ function child(childId: string): Capture["children"][number] {
   return {
     childId,
     status: "completed",
-    grant: granted ? { group: grant, sources: ["u2"] } : null,
+    grant: granted
+      ? { group: grant, sources: ["result-new", "u2", "call-new", "call-docs", "result-docs"] }
+      : null,
     requests: [r],
   };
 }
@@ -172,6 +179,7 @@ function capture(profile: Capture["profile"] = "baseline"): Capture {
   function step(pending: number, calls: Exchange[], user?: Main["user"]) {
     const r: Main = {
       ...request(`p${main.length}`),
+      thinkingLevel: "high",
       atMs: main.length * 1000,
       tools,
       calls,
@@ -259,7 +267,11 @@ function capture(profile: Capture["profile"] = "baseline"): Capture {
   );
   wake.wake = true;
   wake.publication = "idle";
-  step(2500, [dispatch(true)]);
+  // Durable coverage is read independently of the child capability, in branch order.
+  step(2500, [dispatch(true)]).selectedGroup = {
+    group: "obs-02",
+    entryIds: ["u2", "call-new", "result-new", "call-docs", "result-docs"],
+  };
   const final = step(2900, []);
   final.answer = `${cap}\nCOMPLETE: ledger update verified`;
   for (const r of main.slice(-3)) {
@@ -329,6 +341,10 @@ it("compares a fixed long turn and reports cost and nearest-rank tail", () => {
     },
   });
   expect(report.firstQualifiedHit).toBe(1);
+  expect(report.thinkingLevels).toEqual({
+    primary: "high",
+    children: ["off", "off", "medium", "off"],
+  });
   for (const profile of ["anyStep", "wakeOnly"] as const) {
     const pair = comparePair(base, capture(profile));
     expect(pair.candidate.reasons).toEqual([]);
@@ -550,6 +566,76 @@ const corruptions: [string, (r: Capture) => void][] = [
       r.children[2].grant = null;
     },
   ],
+  [
+    "missing durable coverage",
+    (r) => {
+      delete r.main.at(-2)!.selectedGroup;
+    },
+  ],
+  [
+    "unrelated durable group",
+    (r) => {
+      r.main.at(-2)!.selectedGroup!.group = "another";
+    },
+  ],
+  [
+    "correction absent in both coverage and grant",
+    (r) => {
+      r.main.at(-2)!.selectedGroup!.entryIds = ["call-new", "result-new"];
+      r.children[2].grant!.sources = ["call-new", "result-new"];
+    },
+  ],
+  [
+    "singleton grant for a larger chunk",
+    (r) => {
+      r.children[2].grant!.sources = ["u2"];
+    },
+  ],
+  ["duplicate grant ID", (r) => r.children[2].grant!.sources.push("u2")],
+  ["duplicate durable source", (r) => r.main.at(-2)!.selectedGroup!.entryIds.push("u2")],
+  [
+    "grant replaces covered entry with a gap",
+    (r) => {
+      r.children[2].grant!.sources[0] = "u1";
+    },
+  ],
+  [
+    "wrong first hit from inside group",
+    (r) =>
+      r.children[2].requests[0].calls[0].result.passages!.unshift({
+        source: "result-new",
+        role: "tool",
+        callId: "new",
+        text: "v2",
+      }),
+  ],
+  [
+    "ungranted hit after correct first hit",
+    (r) =>
+      r.children[2].requests[0].calls[0].result.passages!.push({
+        source: "u1",
+        role: "user",
+        text: prompt,
+      }),
+  ],
+  [
+    "primary changed thinking mid-turn",
+    (r) => {
+      r.main[5].thinkingLevel = "minimal";
+    },
+  ],
+  [
+    "missing primary thinking",
+    (r) => {
+      Reflect.deleteProperty(r.main[5], "thinkingLevel");
+    },
+  ],
+  [
+    "missing child thinking",
+    (r) => {
+      Reflect.deleteProperty(r.children[1].requests[0], "thinkingLevel");
+    },
+  ],
   ["wider grant", (r) => r.children[2].grant!.sources.push("u1")],
   [
     "wrong group",
@@ -631,8 +717,34 @@ it("retains attributed work at mid-turn publication, even if restored by the wak
   r.main[12].memory[3].text = "Ledger assigned.";
   expect(comparePair(capture(), r).candidate.reasons).toContain("retained call-writers 0");
 });
+it("accepts an in-scope hit after the correction and preserves exact singleton coverage", () => {
+  const r = capture("wakeOnly");
+  const hits = r.children[2].requests[0].calls[0].result.passages!;
+  hits.push({ source: "result-new", role: "tool", callId: "new", text: "v2" });
+  expect(comparePair(capture(), r).comparable).toBe(true);
+  hits.pop();
+  r.main.at(-2)!.selectedGroup!.entryIds = ["u2"];
+  r.children[2].grant!.sources = ["u2"];
+  expect(score(r).verdict).toBe("pass");
+});
+it("separates primary and per-task thinking levels in aggregate spread", () => {
+  const high = capture(),
+    low = capture(),
+    worker = capture();
+  low.id = "lower";
+  worker.id = "higher";
+  for (const step of low.main) step.thinkingLevel = "low";
+  worker.children[1].requests[0].thinkingLevel = "high";
+  expect(scoreCaptures([high, low, worker]).aggregates).toHaveLength(3);
+});
 it("refuses mixed experiments even when both runs pass alone", () => {
   for (const change of [
+    (r: Capture) => {
+      for (const step of r.main) step.thinkingLevel = "low";
+    },
+    (r: Capture) => {
+      r.children[2].requests[0].thinkingLevel = "high";
+    },
     (r: Capture) => {
       r.base = "c".repeat(40);
     },

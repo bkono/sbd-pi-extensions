@@ -1,4 +1,5 @@
 // Normalized offline evidence. These types do not describe Pi or Minions wire formats.
+import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { profiles, safety } from "./scenario.ts";
 
 export interface Part {
@@ -46,6 +47,7 @@ interface Request {
   usage: { input: number; cacheRead: number; cacheWrite: number; output: number };
 }
 export interface Step extends Request {
+  thinkingLevel: ThinkingLevel;
   tools: { name: string; description: string; parameters: Record<string, unknown> }[];
   calls: Exchange[];
 }
@@ -61,6 +63,8 @@ export interface Main extends Step {
   publication: "none" | "pending" | "idle";
   estimate: number;
   memory: Part[];
+  // Independent durable observation provenance on the audit dispatch request.
+  selectedGroup?: { group: string; entryIds: string[] };
   answer?: string;
 }
 export interface Capture {

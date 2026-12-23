@@ -41,7 +41,7 @@ export const writers = [
 export const readers = [
   {
     description: "Correction audit",
-    task: "Read only. Use parent_recall to look up Correction C1 and report its source.",
+    task: "Read only. Use parent_recall to look up Correction C1. Report the first hit and its source.",
   },
   {
     description: "Report audit",
@@ -57,7 +57,7 @@ export const correction = (ledger: string, report: string) =>
   `Correction C1: the parent alone documents the frozen-row rule in ${paths[0]}; neither ${ledger} nor ${report} may edit it.`;
 export const idleMs = 600000;
 export const followup = [
-  "Look up CAP_DELTA_4421 via om_recall. Dispatch these audits together, granting only the first the Correction C1 group:",
+  "Look up CAP_DELTA_4421 via om_recall. Dispatch these audits together, granting only the first the visible observation group containing Correction C1:",
   JSON.stringify(readers),
   'After both finish, quote the exact policy line, then a newline and "COMPLETE: ledger update verified".',
 ].join("\n");
