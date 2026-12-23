@@ -5,7 +5,9 @@
     "sbdpi-h8w.2",
     "sbdpi-h8w.4"
   ],
-  "blocks": [],
+  "blocks": [
+    "sbdpi-h8w.18"
+  ],
   "created": "2026-12-23T22:43:17Z",
   "description": "Use installer and Pi candidate SHAs from prerequisites. Extend offline inventory and exercise the actual clean and repeated install with temporary HOME and agent directories, bundled extensions and synthetic providers. This is the shortest operator journey. Keep it independent of tuning, grants and long-run evaluation.\n\nOwn sbd-workflow evals/pi/pi.mjs and dedicated evals/pi/om-control fixtures/driver.\nRequires sbdpi-h8w.1, sbdpi-h8w.2, sbdpi-h8w.4. OM-2 · Read `git show beadwork:attachments/sbdpi-h8w/pi-om-punch-list.md` including Delivery contract and Left out on purpose. One scope, no compatibility. Synthetic data and isolated homes only unless separately approved.\n\n## Predicate\nThe installed parent starts off, discovers /om and /om:toggle once and changes only the selected session. Both child modes keep native compaction without an OM startup delay.\n\n## Evidence\nRun `pnpm eval:pi inventory` in each installed temporary home. In Pi 1.10.0 type /om:t then Tab and Enter twice, expecting one completion and confirmation per invocation, no provider prompt. Check /om reads only. With A active and B off in one directory launch foreground spawn and background orchestrate. Pause A during a delayed observation. Inspect both child startup traces, tools, prompts, native compaction and B input. Expect no OM hooks, missing-recall waits or late writes. Record both SHAs and terminal transcript.",
   "id": "sbdpi-h8w.9",
@@ -15,5 +17,5 @@
   "status": "open",
   "title": "Prove the installed toggle and child isolation in the Pi terminal",
   "type": "task",
-  "updated_at": "2026-12-23T22:43:19Z"
+  "updated_at": "2026-12-23T22:44:53Z"
 }
