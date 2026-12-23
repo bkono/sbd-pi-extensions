@@ -17,11 +17,15 @@
     {
       "text": "c98ca24: actual e671ac0 installed updater success verified in /tmp/opencode/om2.S0sOFL/upgrade.y3vPGU. Review evidence /tmp/opencode/w4-review-7sak7Q/results.json: predecessor writes checkout/install.json before handing off, rejection preserves Pi settings and pi.json. Fix docs and test representation before acceptance.",
       "timestamp": "2026-12-23T23:18:21Z"
+    },
+    {
+      "text": "Accepted workflow c0951666991371c91bbc06d24325dd2f65962a81, feat/pi-om2 draft https://github.com/bkono/sbd-workflow/pull/20. Review finding resolved by documenting actual predecessor boundary, testing explicit recovery + displaced entry preservation. Runtime unchanged since tested c98ca24. Root lint, 66 tests, typecheck clean per /tmp/opencode/om2.S0sOFL/log4/followup-checks.log. Installed host proof belongs to .9.",
+      "timestamp": "2026-12-23T23:19:13Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Install bundled OM and Minions together in sbd-workflow",
   "type": "task",
-  "updated_at": "2026-12-23T23:18:21Z"
+  "updated_at": "2026-12-23T23:19:13Z"
 }
