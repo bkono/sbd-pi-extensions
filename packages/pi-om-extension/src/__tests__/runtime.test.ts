@@ -12,6 +12,7 @@ import {
   config,
   contextMessages,
   deferred,
+  enableOM,
   type FakeRegistry,
   fakeModel,
   fakeRegistry,
@@ -44,6 +45,7 @@ describe("SessionOM", () => {
 
   beforeEach(() => {
     session = newSession();
+    enableOM(session);
     registry = fakeRegistry();
     host = makeHost(session, registry);
     om = new SessionOM(session.getSessionId(), config());
@@ -274,6 +276,6 @@ describe("SessionOM", () => {
     off.startRun(offHost);
     await request(off, session, offHost);
     expect(offRegistry.calls).toHaveLength(0);
-    expect(offHost.statuses.at(-1)).toMatch(/paused · no observer model/);
+    expect(offHost.statuses.at(-1)).toMatch(/off · no observer model/);
   });
 });

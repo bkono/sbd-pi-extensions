@@ -5,6 +5,7 @@ import { type SessionBoundaryDraft, SessionManager } from "@earendil-works/pi-co
 import { type ResolvedOMConfig, resolveConfig } from "../config.js";
 import type { ModelAccess } from "../models.js";
 import type { Host, SessionOM } from "../runtime.js";
+import { controlEntry, OM_CONTROL } from "../session-control.js";
 import { countTokens } from "../tokens.js";
 
 export function config(overrides: Partial<ResolvedOMConfig> = {}): ResolvedOMConfig {
@@ -91,6 +92,11 @@ export function toolResult(
 
 export function newSession(): SessionManager {
   return SessionManager.inMemory("/tmp/pi-om-test");
+}
+
+/** Explicit opt-in for tests that exercise active OM behavior. */
+export function enableOM(session: SessionManager, sessionId = session.getSessionId()): string {
+  return session.appendCustomEntry(OM_CONTROL, controlEntry(sessionId, true));
 }
 
 export function append(session: SessionManager, message: AgentMessage): string {
@@ -187,6 +193,7 @@ export function makeHost(
     registry,
     model: options.model ?? fakeModel("openai-codex", "gpt-6.1-sol"),
     branch: () => session.getBranch(),
+    entries: () => session.getEntries(),
     projection: () => session.buildSessionProjection().entries,
     isIdle: () => options.idle ?? false,
     appendEntry: (customType, data) => {

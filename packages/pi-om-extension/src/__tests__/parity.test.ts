@@ -13,6 +13,7 @@ import {
   assistantText,
   config,
   contextMessages,
+  enableOM,
   fakeModel,
   fakeRegistry,
   makeHost,
@@ -42,6 +43,7 @@ describe("Mastra Code parity", () => {
 
   it("temporalMarkers: a user message after a 10+ minute gap gets a stable system-reminder", () => {
     const session = newSession();
+    enableOM(session);
     const registry = fakeRegistry();
     const host = makeHost(session, registry);
     const om = new SessionOM(session.getSessionId(), config());
@@ -75,6 +77,7 @@ describe("Mastra Code parity", () => {
     const titled = `${OBSERVATION_RESPONSE}\n\n<thread-title>Auth bug fix</thread-title>`;
     for (const preset of [undefined, "My own name"]) {
       const session = newSession();
+      enableOM(session);
       const registry = fakeRegistry();
       registry.respond = () => titled;
       let name = preset;
@@ -96,6 +99,7 @@ describe("Mastra Code parity", () => {
 
   it("reflection keeps observation-group provenance for recall", async () => {
     const session = newSession();
+    enableOM(session);
     const registry = fakeRegistry();
     const big = `<observations>\nDate: Nov 11, 2026\n${Array.from({ length: 600 }, (_, i) => `* 🟡 (10:${String(i % 60).padStart(2, "0")}) Agent learned fact ${i}: ${words(8)}`).join("\n")}\n</observations>`;
     registry.respond = (context) =>
@@ -177,6 +181,7 @@ describe("Mastra Code parity", () => {
 
   it("PI_OM_MODEL goes first, and a fallback away from it is visible", async () => {
     const session = newSession();
+    enableOM(session);
     const registry = fakeRegistry([
       "huggingface/deepseek-ai/DeepSeek-V4-Flash",
       "openai-codex/gpt-6-luna",
