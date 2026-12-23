@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "om2-worker-5",
   "blocked_by": [],
   "blocks": [
     "sbdpi-h8w.13"
@@ -10,8 +10,8 @@
   "labels": [],
   "parent": "sbdpi-h8w",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "Reconstruct retained skill instructions from branch evidence",
   "type": "task",
-  "updated_at": "2026-12-23T22:44:50Z"
+  "updated_at": "2026-12-23T23:05:00Z"
 }
