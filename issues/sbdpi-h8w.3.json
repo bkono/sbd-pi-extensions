@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "om2-worker-3",
   "blocked_by": [],
   "blocks": [
     "sbdpi-h8w.7",
@@ -11,8 +11,8 @@
   "labels": [],
   "parent": "sbdpi-h8w",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "Render attributed evidence and bounded Pi delegation briefs",
   "type": "task",
-  "updated_at": "2026-12-23T22:47:28Z"
+  "updated_at": "2026-12-23T23:04:59Z"
 }
