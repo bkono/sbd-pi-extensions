@@ -14,11 +14,15 @@
     {
       "text": "om2-worker-3 on om2/task-3 at /tmp/opencode/om2.S0sOFL/w3 base/head 07907d8. Next implement predicate and run focused + root gates; evidence /tmp/opencode/om2.S0sOFL/log3.",
       "timestamp": "2026-12-23T23:04:59Z"
+    },
+    {
+      "text": "Provisional 2478017 not accepted. Review found redaction leaks, clipped pointers, and incorrect attribution on partial rejection. Correcting before .7/.8. Consumers must pass canonical entryId and messageIndex rather than slice-local occurrence.",
+      "timestamp": "2026-12-23T23:25:39Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Render attributed evidence and bounded Pi delegation briefs",
   "type": "task",
-  "updated_at": "2026-12-23T23:04:59Z"
+  "updated_at": "2026-12-23T23:25:39Z"
 }
