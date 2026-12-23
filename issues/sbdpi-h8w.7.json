@@ -5,6 +5,7 @@
     "sbdpi-h8w.3"
   ],
   "blocks": [
+    "sbdpi-h8w.11",
     "sbdpi-qhi.8"
   ],
   "created": "2026-12-23T22:43:15Z",
@@ -16,5 +17,5 @@
   "status": "open",
   "title": "Ground observation and reflection in the protected request and source entries",
   "type": "task",
-  "updated_at": "2026-12-23T22:43:21Z"
+  "updated_at": "2026-12-23T22:44:49Z"
 }
