@@ -11,6 +11,12 @@
   "id": "sbdpi-h8w.1",
   "labels": [],
   "parent": "sbdpi-h8w",
+  "comments": [
+    {
+      "text": "om2-worker-1 on om2/task-1 at /tmp/opencode/om2.S0sOFL/w1 base/head 07907d8. Next implement predicate and run focused + root gates; evidence /tmp/opencode/om2.S0sOFL/log1.",
+      "timestamp": "2026-12-23T23:04:58Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Select and pause one parent session with /om:toggle",
