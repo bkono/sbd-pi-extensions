@@ -17,11 +17,15 @@
     {
       "text": "Provisional bef304f on om2/task-6. Not accepted: root tests red on sbdpi-xct; independent review underway. Reapply on green base and gate before integration.",
       "timestamp": "2026-12-23T23:18:21Z"
+    },
+    {
+      "text": "Review found missing scenario evidence and ownership relationships, incorrect first-result gate and uncontrolled comparison. Reworking before acceptance. Compare normalized enabled reference with 100k pending any-step vs wake-only at fixed safety, not OM off. Primary weighted input alone does not select shipping policy.",
+      "timestamp": "2026-12-23T23:20:33Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Grade long-run Pi memory quality and costs reproducibly offline",
   "type": "task",
-  "updated_at": "2026-12-23T23:18:21Z"
+  "updated_at": "2026-12-23T23:20:33Z"
 }
