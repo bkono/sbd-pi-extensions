@@ -192,7 +192,7 @@ export default function (pi: ExtensionAPI): void {
     description: "List available agents for spawn and orchestrate.",
     promptSnippet: "List available agents for spawn and orchestrate",
     parameters: ListAgentsParams,
-    execute: listAgents(),
+    execute: listAgents(contributions),
   });
 
   pi.registerTool({
@@ -234,7 +234,7 @@ export default function (pi: ExtensionAPI): void {
     description: "List available agent types for spawn and orchestrate.",
     promptSnippet: "List available minion types",
     parameters: ListAgentsParams,
-    execute: listAgents(),
+    execute: listAgents(contributions),
   });
 
   pi.registerTool({
@@ -288,7 +288,7 @@ export default function (pi: ExtensionAPI): void {
 
   pi.registerCommand("minions", {
     description: "Manage minions: /minions [help] for more information",
-    handler: (args, ctx) => createMinionsHandler(tree, eventBus)(args, ctx),
+    handler: (args, ctx) => createMinionsHandler(tree, eventBus, contributions)(args, ctx),
   });
 
   pi.registerCommand("halt", {

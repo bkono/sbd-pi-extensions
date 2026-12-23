@@ -77,8 +77,8 @@ export interface MinionsContributions {
   parentRecallFactory(): ParentRecallFactory | undefined;
 }
 
+/** Isolated fallback used only by direct test seams. Production passes a connection registry. */
 const fallbackContributions = new Map<string, MinionsContribution>();
-const connections = new Map<symbol, Map<string, MinionsContribution>>();
 
 function isContribution(value: unknown): value is MinionsContribution {
   return (
@@ -108,18 +108,12 @@ function createLookup(getValues: () => MinionsContribution[]): MinionsContributi
   };
 }
 
-function globalValues(): MinionsContribution[] {
-  const values = [...fallbackContributions.values()];
-  for (const local of connections.values()) values.push(...local.values());
-  return values;
-}
-
-/** Live aggregate used by direct dispatch calls without an explicit parent connection. */
+/** Isolated fallback used by direct dispatch calls in tests without an explicit connection. */
 export function activeContributions(): MinionsContributions {
-  return createLookup(globalValues);
+  return createLookup(() => [...fallbackContributions.values()]);
 }
 
-/** Test seam. Also clears all connected contribution scopes. */
+/** Test seam. Connection registries are isolated and never stored globally. */
 export function setContribution(contribution: MinionsContribution): void {
   fallbackContributions.set(contribution.source, contribution);
 }
@@ -127,8 +121,6 @@ export function setContribution(contribution: MinionsContribution): void {
 /** Test seam. */
 export function clearContributions(): void {
   fallbackContributions.clear();
-  for (const local of connections.values()) local.clear();
-  connections.clear();
 }
 
 export function contributedAgentDirs(): string[] {
@@ -260,10 +252,8 @@ export function connectContributions(
   pi: Pick<ExtensionAPI, "events">,
   api: MinionsReadyApi,
 ): MinionsContributions {
-  const id = Symbol("minions-contributions");
   const local = new Map<string, MinionsContribution>();
-  connections.set(id, local);
-  const contributions = createLookup(() => [...local.values(), ...fallbackContributions.values()]);
+  const contributions = createLookup(() => [...local.values()]);
   pi.events.on(MINIONS_CONTRIBUTE_EVENT, (data: unknown) => {
     if (isContribution(data)) local.set(data.source, data);
   });

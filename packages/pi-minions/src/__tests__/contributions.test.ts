@@ -13,10 +13,10 @@ import { discoverAgents, installDiscoverAgentsOptions } from "../agents.js";
 import {
   clearContributions,
   connectContributions,
-  contributedParentOnlyTools,
   MINIONS_CONTRIBUTE_EVENT,
   MINIONS_HELLO_EVENT,
   MINIONS_READY_EVENT,
+  type MinionsContributions,
   type MinionsReadyApi,
 } from "../contributions.js";
 import { OrchestrationGroupState } from "../orchestration/index.js";
@@ -61,8 +61,8 @@ function tool(name: string): ToolDefinition {
 
 function connect(api: MinionsReadyApi = { liveOrchestrated: () => 0 }) {
   const events = createEventBus();
-  connectContributions({ events } as Pick<ExtensionAPI, "events">, api);
-  return events;
+  const contributions = connectContributions({ events } as Pick<ExtensionAPI, "events">, api);
+  return { events, contributions };
 }
 
 describe("contribution handshake", () => {
@@ -95,71 +95,84 @@ describe("contribution handshake", () => {
       connectContributions({ events } as Pick<ExtensionAPI, "events">, {
         liveOrchestrated: () => 0,
       });
-    const assertParentOnly = () => {
-      expect(contributedParentOnlyTools().has("om_recall")).toBe(true);
+    const assertParentOnly = (contributions: MinionsContributions) => {
+      expect(contributions.parentOnlyTools().has("om_recall")).toBe(true);
       expect(
         computeChildActiveTools({
           parentCodingTools: ["read", "om_recall"],
           extraTools: ["om_recall", "agent_tool"],
+          parentOnlyTools: contributions.parentOnlyTools(),
         }),
       ).not.toContain("om_recall");
       expect(
         computeChildActiveTools({
           parentCodingTools: ["read", "om_recall"],
           extraTools: ["om_recall", "agent_tool"],
+          parentOnlyTools: contributions.parentOnlyTools(),
         }),
       ).toContain("agent_tool");
     };
 
     const contributorFirst = createEventBus();
     contribute(contributorFirst);
-    expect(contributedParentOnlyTools().has("om_recall")).toBe(false);
-    minions(contributorFirst);
-    assertParentOnly();
+    const first = minions(contributorFirst);
+    expect(first.parentOnlyTools().has("om_recall")).toBe(true);
+    assertParentOnly(first);
 
     clearContributions();
 
     const minionsFirst = createEventBus();
-    minions(minionsFirst);
-    expect(contributedParentOnlyTools().has("om_recall")).toBe(false);
+    const second = minions(minionsFirst);
+    expect(second.parentOnlyTools().has("om_recall")).toBe(false);
     contribute(minionsFirst);
-    assertParentOnly();
+    assertParentOnly(second);
   });
 
   it("discovers contributed agents above built-ins and below user agents", () => {
-    const events = connect();
+    const { events, contributions } = connect();
     const pkg = tempDir("pi-minions-pkg-");
     agentFile(pkg, "reviewer", "mode: plan\npackModel: true\n");
     agentFile(pkg, "worker", "mode: fast\n", "package worker");
     events.emit(MINIONS_CONTRIBUTE_EVENT, { source: "sbd", agentDirs: [pkg] });
 
     const cwd = tempDir("pi-minions-cwd-");
-    const agents = discoverAgents(cwd, "both").agents;
+    const agents = discoverAgents(cwd, "both", { contributions }).agents;
     const reviewer = agents.find((a) => a.name === "reviewer");
     expect(reviewer).toMatchObject({ source: "package", mode: "plan", packModel: true });
     expect(agents.find((a) => a.name === "worker")?.systemPrompt).toBe("package worker");
 
     agentFile(join(cwd, ".pi", "agents"), "reviewer", "", "project reviewer");
     mkdirSync(join(cwd, ".git"));
-    const overridden = discoverAgents(cwd, "both").agents.find((a) => a.name === "reviewer");
+    const overridden = discoverAgents(cwd, "both", { contributions }).agents.find(
+      (a) => a.name === "reviewer",
+    );
     expect(overridden?.source).toBe("project");
 
     events.emit(MINIONS_CONTRIBUTE_EVENT, { source: "sbd", agentDirs: [] });
-    expect(discoverAgents(cwd, "user").agents.some((a) => a.name === "reviewer")).toBe(false);
+    expect(
+      discoverAgents(cwd, "user", { contributions }).agents.some((a) => a.name === "reviewer"),
+    ).toBe(false);
   });
 
   it("keeps contributed parent-only tools out of every child's base tools", () => {
-    const events = connect();
+    const { events, contributions } = connect();
     events.emit(MINIONS_CONTRIBUTE_EVENT, {
       source: "sbd",
       parentOnlyTools: ["sbd_set_predicate"],
     });
+    const parentOnlyTools = contributions.parentOnlyTools();
     expect(
-      computeChildActiveTools({ parentCodingTools: ["read", "bash", "sbd_set_predicate"] }),
+      computeChildActiveTools({
+        parentCodingTools: ["read", "bash", "sbd_set_predicate"],
+        parentOnlyTools,
+      }),
     ).not.toContain("sbd_set_predicate");
-    expect(computeChildActiveTools({ roleAllowlist: ["read", "sbd_set_predicate"] })).not.toContain(
-      "sbd_set_predicate",
-    );
+    expect(
+      computeChildActiveTools({
+        roleAllowlist: ["read", "sbd_set_predicate"],
+        parentOnlyTools,
+      }),
+    ).not.toContain("sbd_set_predicate");
   });
 });
 
@@ -167,7 +180,11 @@ function model(provider: string, id: string): Model<Api> {
   return { provider, id, name: id } as Model<Api>;
 }
 
-function setupOrchestrate(modes?: Record<string, string>, available = false) {
+function setupOrchestrate(
+  modes?: Record<string, string>,
+  available = false,
+  contributions?: MinionsContributions,
+) {
   const cwd = tempDir("pi-minions-cwd-");
   mkdirSync(join(cwd, ".git"));
   if (modes) {
@@ -199,6 +216,7 @@ function setupOrchestrate(modes?: Record<string, string>, available = false) {
       "startChild" | "getSessionHandle" | "abortSession"
     >,
     groups: new OrchestrationGroupState(),
+    contributions,
     extraTools: [],
   });
   const ctx = {
@@ -245,11 +263,11 @@ describe("orchestrate with the model pack and contributed tools", () => {
   };
 
   it("runs agents on their mode's model and pack agents only on theirs", async () => {
-    const events = connect();
+    const { events, contributions } = connect();
     const pkg = tempDir("pi-minions-pkg-");
     agentFile(pkg, "verifier", "mode: fast\npackModel: true\nindependent: true\n");
     events.emit(MINIONS_CONTRIBUTE_EVENT, { source: "sbd", agentDirs: [pkg] });
-    const { run, started } = setupOrchestrate(modes);
+    const { run, started } = setupOrchestrate(modes, false, contributions);
 
     const result = await run([
       { agent: "worker" },
@@ -265,11 +283,11 @@ describe("orchestrate with the model pack and contributed tools", () => {
   });
 
   it("rejects a verifier when the pack has no fast model", async () => {
-    const events = connect();
+    const { events, contributions } = connect();
     const pkg = tempDir("pi-minions-pkg-");
     agentFile(pkg, "verifier", "mode: fast\npackModel: true\nindependent: true\n");
     events.emit(MINIONS_CONTRIBUTE_EVENT, { source: "sbd", agentDirs: [pkg] });
-    const { run, started } = setupOrchestrate({ build: modes.build });
+    const { run, started } = setupOrchestrate({ build: modes.build }, false, contributions);
 
     await expect(run([{ agent: "verifier" }])).rejects.toThrow(
       "verifier runs on the fast model and no default is available; set pi-minions.modes.fast in settings.json",
@@ -278,7 +296,7 @@ describe("orchestrate with the model pack and contributed tools", () => {
   });
 
   it("injects a contributed tool only into children of its agent", async () => {
-    const events = connect();
+    const { events, contributions } = connect();
     const pkg = tempDir("pi-minions-pkg-");
     agentFile(pkg, "verifier", "mode: fast\npackModel: true\ntools: read, bash\n");
     events.emit(MINIONS_CONTRIBUTE_EVENT, {
@@ -286,7 +304,7 @@ describe("orchestrate with the model pack and contributed tools", () => {
       agentDirs: [pkg],
       agentTools: { verifier: [tool("sbd_verdict_post")] },
     });
-    const { run, started } = setupOrchestrate(modes);
+    const { run, started } = setupOrchestrate(modes, false, contributions);
 
     await run([{ agent: "verifier" }, { agent: "worker" }]);
     const [verifier, worker] = started();
@@ -297,12 +315,12 @@ describe("orchestrate with the model pack and contributed tools", () => {
   });
 
   it("defaults the reviewer against the writers' family and the verifier to terra", async () => {
-    const events = connect();
+    const { events, contributions } = connect();
     const pkg = tempDir("pi-minions-pkg-");
     agentFile(pkg, "reviewer", "mode: plan\npackModel: true\n");
     agentFile(pkg, "verifier", "mode: fast\npackModel: true\nindependent: true\n");
     events.emit(MINIONS_CONTRIBUTE_EVENT, { source: "sbd", agentDirs: [pkg] });
-    const { run, started } = setupOrchestrate(undefined, true);
+    const { run, started } = setupOrchestrate(undefined, true, contributions);
 
     await run([{ agent: "worker", model: "openai-codex/gpt-6.1-sol" }]);
     const result = await run([{ agent: "reviewer" }, { agent: "verifier" }]);

@@ -308,6 +308,7 @@ export class SubsessionManager {
   private unsubscribers = new Map<string, () => void>();
   private shutdown = false;
   private pendingAborts = new Set<string>();
+  private pendingLaunches = new Map<string, () => Promise<void>>();
   private sessionPaths = new Map<string, string>();
   private readonly createChildRuntime: CreateChildRuntime;
   private readonly contributions: MinionsContributions;
@@ -341,11 +342,17 @@ export class SubsessionManager {
    */
   async startChild(options: CreateMinionSessionOptions): Promise<MinionSessionHandle> {
     const releaseDispose = createDisposeOnce(options.id, options.onDispose);
+    this.pendingLaunches.set(options.id, releaseDispose);
     try {
       return await this.startChildInner(options, releaseDispose);
     } catch (err) {
+      this.pendingAborts.delete(options.id);
       await releaseDispose();
       throw err;
+    } finally {
+      if (this.pendingLaunches.get(options.id) === releaseDispose) {
+        this.pendingLaunches.delete(options.id);
+      }
     }
   }
 
@@ -354,14 +361,17 @@ export class SubsessionManager {
     releaseDispose: () => Promise<void>,
   ): Promise<MinionSessionHandle> {
     if (this.shutdown) {
+      void releaseDispose();
       throw new Error("SubsessionManager is shut down; further start is rejected");
     }
 
     const { id, name, task, config, spawnedBy, signal } = options;
     if (this.consumePendingAbort(id) || this.terminals.has(id)) {
+      void releaseDispose();
       return this.finishAbortedStart(id, releaseDispose);
     }
     if (this.activeHandles.has(id) && !this.terminals.has(id)) {
+      void releaseDispose();
       throw new Error(`Child ${id} is already running`);
     }
 
@@ -396,6 +406,7 @@ export class SubsessionManager {
     const session = runtime.session;
     this.rememberSessionPath(id, sessionPath);
     await this.rejectStartIfShutdown(id, runtime);
+    if (this.shutdown) await this.rejectStartIfShutdown(id, runtime);
     if (this.consumePendingAbort(id) || this.terminals.has(id)) {
       return this.finishAbortedStart(id, releaseDispose, sessionPath, runtime);
     }
@@ -637,14 +648,22 @@ export class SubsessionManager {
    */
   async disposeAll(): Promise<void> {
     this.shutdown = true;
+    const pendingReleases = [...this.pendingLaunches.values()];
+    // Revoke pending-launch grants synchronously before awaiting anything.
+    for (const release of pendingReleases) void release();
     const ids = [...this.children.keys()];
     // Abort every child before awaiting any teardown: disposal now waits on each child's
     // session_shutdown handlers, and siblings must not keep running behind a slow one.
     for (const id of ids) this.abortChild(id);
-    await Promise.all(ids.map((id) => this.disposeChild(id)));
+    await Promise.all([
+      ...ids.map((id) => this.disposeChild(id)),
+      ...pendingReleases.map((release) => release()),
+    ]);
   }
 
   abortSession(id: string): boolean {
+    const pendingRelease = this.pendingLaunches.get(id);
+    if (pendingRelease) void pendingRelease();
     const handle = this.activeHandles.get(id);
     if (handle) {
       this.pendingAborts.delete(id);

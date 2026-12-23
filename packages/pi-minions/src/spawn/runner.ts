@@ -19,8 +19,12 @@ import type { AgentTree } from "../tree.js";
 import type { AgentConfig, SpawnResult } from "../types.js";
 import type { BatchCoordinator } from "./batch.js";
 
-function resolveAgentConfig(agentName: string, cwd: string): AgentConfig {
-  return requireAgent(agentName, cwd);
+function resolveAgentConfig(
+  agentName: string,
+  cwd: string,
+  contributions: MinionsContributions,
+): AgentConfig {
+  return requireAgent(agentName, cwd, { contributions });
 }
 
 function formatModelReference(model: Model<Api>): string {
@@ -107,13 +111,13 @@ export async function runSingleMinion(opts: {
   let disposeParentRecall: (() => Promise<void>) | undefined;
   try {
     const config = spec.agent
-      ? resolveAgentConfig(spec.agent, ctx.cwd)
+      ? resolveAgentConfig(spec.agent, ctx.cwd, contributions)
       : defaultMinionTemplate(m.name, { model: spec.model });
 
     const selection = selectModel(
       spec.model,
       config,
-      modelPolicyFor(ctx, tree, piConfig.modes, ctx.cwd),
+      modelPolicyFor(ctx, tree, piConfig.modes, ctx.cwd, contributions),
     );
     if ("reject" in selection) throw new Error(selection.reject);
     if (selection.ignored)

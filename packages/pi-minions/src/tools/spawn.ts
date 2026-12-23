@@ -86,8 +86,12 @@ export interface SpawnToolDetails {
   spinnerFrames?: string[];
 }
 
-function resolveAgentConfig(agentName: string, cwd: string): AgentConfig {
-  return requireAgent(agentName, cwd);
+function resolveAgentConfig(
+  agentName: string,
+  cwd: string,
+  contributions: MinionsContributions,
+): AgentConfig {
+  return requireAgent(agentName, cwd, { contributions });
 }
 
 async function executeSpawn(
@@ -109,7 +113,7 @@ async function executeSpawn(
   if (!piConfig.allowEphemeral) {
     const ephemeralSpecs = specs.filter((s) => !s.agent);
     if (ephemeralSpecs.length > 0) {
-      const { agents } = discoverAgents(ctx.cwd, "both");
+      const { agents } = discoverAgents(ctx.cwd, "both", { contributions });
       const available = agents.map((a) => `- ${a.name}: ${a.description}`).join("\n");
       throw new Error(
         `Ephemeral minions are disabled. You must specify a named agent.\n\nAvailable agents:\n${available || "(none found)"}`,
@@ -137,11 +141,13 @@ async function executeSpawn(
   const assignedNames = new Set<string>();
   const reservedIds = new Set<string>();
 
-  const policy = modelPolicyFor(ctx, tree, piConfig.modes, ctx.cwd);
+  const policy = modelPolicyFor(ctx, tree, piConfig.modes, ctx.cwd, contributions);
   const minions: BatchMinionItem[] = specs.map((spec) => {
     const id = generateAvailableId(tree, reservedIds);
     reservedIds.add(id);
-    const agentConfig = spec.agent ? resolveAgentConfig(spec.agent, ctx.cwd) : undefined;
+    const agentConfig = spec.agent
+      ? resolveAgentConfig(spec.agent, ctx.cwd, contributions)
+      : undefined;
     const name = pickMinionName(tree, id, ctx, agentConfig?.displayName, assignedNames);
     assignedNames.add(name);
 

@@ -150,9 +150,10 @@ function resolveAgentConfig(
   name: string,
   model: string | undefined,
   cwd: string,
+  contributions: MinionsContributions,
 ): AgentConfig | { reject: string } {
   if (!agent) return defaultMinionTemplate(name, { model });
-  const found = findAgent(agent, cwd);
+  const found = findAgent(agent, cwd, { contributions });
   if (!found) return { reject: unknownAgentMessage(agent) };
   return found;
 }
@@ -433,7 +434,7 @@ export function orchestrate(deps: OrchestrateDeps) {
 
     const { tree } = deps;
     const piConfig = getConfig({ ...ctx, cwd: previewed.cwd });
-    const policy = modelPolicyFor(ctx, tree, piConfig.modes, previewed.cwd);
+    const policy = modelPolicyFor(ctx, tree, piConfig.modes, previewed.cwd, contributions);
     const accepted: OrchestrateResult["accepted"] = [];
     const rejected: OrchestrateResult["rejected"] = [];
     const registered: RegisteredChild[] = [];
@@ -490,7 +491,13 @@ export function orchestrate(deps: OrchestrateDeps) {
       }
       const lifecycleId = createLifecycleId();
       const name = pickMinionName(tree, id, ctx, agent, assignedNames);
-      const config = resolveAgentConfig(agent, name, optionalString(spec.model), previewed.cwd);
+      const config = resolveAgentConfig(
+        agent,
+        name,
+        optionalString(spec.model),
+        previewed.cwd,
+        contributions,
+      );
       if ("reject" in config) {
         rejected.push({ index, reason: config.reject, value: agent });
         continue;
