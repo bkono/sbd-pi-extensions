@@ -2,7 +2,8 @@
   "assignee": "",
   "blocked_by": [
     "sbdpi-h8w.1",
-    "sbdpi-h8w.2"
+    "sbdpi-h8w.2",
+    "sbdpi-h8w.4"
   ],
   "blocks": [],
   "created": "2026-12-23T22:43:17Z",
@@ -14,5 +15,5 @@
   "status": "open",
   "title": "Prove the installed toggle and child isolation in the Pi terminal",
   "type": "task",
-  "updated_at": "2026-12-23T22:43:18Z"
+  "updated_at": "2026-12-23T22:43:19Z"
 }
