@@ -10,6 +10,12 @@
   "id": "sbdpi-h8w.3",
   "labels": [],
   "parent": "sbdpi-h8w",
+  "comments": [
+    {
+      "text": "om2-worker-3 on om2/task-3 at /tmp/opencode/om2.S0sOFL/w3 base/head 07907d8. Next implement predicate and run focused + root gates; evidence /tmp/opencode/om2.S0sOFL/log3.",
+      "timestamp": "2026-12-23T23:04:59Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Render attributed evidence and bounded Pi delegation briefs",
