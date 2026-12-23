@@ -5,6 +5,7 @@
     "sbdpi-h8w.7",
     "sbdpi-h8w.8"
   ],
+  "closed_at": "2026-12-23T23:46:20Z",
   "created": "2026-12-23T22:43:14Z",
   "description": "Own the only attribution, redaction, clipping and source-part renderer for #15/#17/#20. Consume it in formatTranscript. Accept entry identity per message and expose stable part selectors and original brief pages. Recognize spawn.task, spawn.tasks[].task, orchestrate.tasks[].task with its short description and send_minion_message.{to,body}. Allocate across tasks before clipping to 6,000 chars per brief within the overall caller budget. Mark omissions. Retain call ID, task index, role/tool, source and actual child IDs when available. Preserve generic caps and custom lifecycle attribution.\n\nOwn packages/pi-om-extension/src/ (transcript.ts and evidence-parts.ts, __tests__/evidence-parts.test.ts).\nIndependent start. OM-2 · Read `git show beadwork:attachments/sbdpi-h8w/pi-om-punch-list.md` including Delivery contract and Left out on purpose. One scope, no compatibility. Synthetic data and isolated homes only unless separately approved.\n\n## Predicate\nEvery supported dispatch retains a resolvable source even past generic previews. Only recognized delegation fields support longer source pages. Redactions survive rendering and paging.\n\n## Evidence\nRun `npm run test -w @solvedbydev/pi-om-extension -- evidence-parts.test.ts`. Render real Pi message shapes with paths beyond 400, final tasks beyond 2,000, one beyond 6,000 in the actual orchestrate task with a short description, reversed results, failure and a lifecycle packet. Assert every pointer, bounded output and recovery via source page. Include huge unrelated JSON, redacted blocks and one oversized exchange. Keep existing formatTranscript consumers working.",
   "id": "sbdpi-h8w.3",
@@ -29,8 +30,8 @@
     }
   ],
   "priority": 1,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Render attributed evidence and bounded Pi delegation briefs",
   "type": "task",
-  "updated_at": "2026-12-23T23:46:19Z"
+  "updated_at": "2026-12-23T23:46:20Z"
 }
