@@ -217,6 +217,30 @@ function mapFsWriteError(err: any, path: string): MappedFsError {
   };
 }
 
+function buildWriteFsErrorResult(err: any, absolutePath: string) {
+  const mapped = mapFsWriteError(err, absolutePath);
+  return {
+    content: [{ type: "text" as const, text: mapped.message }],
+    isError: true,
+    details: {
+      ptcValue: {
+        tool: "write" as const,
+        path: absolutePath,
+        lines: [] as PtcLine[],
+        warnings: [] as PtcWarning[],
+        ok: false,
+        error: buildPtcError(
+          mapped.code,
+          mapped.message,
+          undefined,
+          mapped.includeMeta ? { fsCode: err?.code, fsMessage: err?.message } : undefined,
+        ),
+      },
+      warnings: [] as string[],
+    },
+  };
+}
+
 export async function executeWrite(opts: {
   path: string;
   content: string;
@@ -370,93 +394,80 @@ export function registerWriteTool(pi: ExtensionAPI, options: WriteToolOptions = 
     ): Promise<any> {
       const cwd = ctx?.cwd ?? process.cwd();
       const absolutePath = resolveToCwd(params.path, cwd);
-      return withFileMutationQueue(absolutePath, async () => {
-        let result: WriteResult;
-        try {
-          result = await executeWrite({
-            path: absolutePath,
-            content: params.content,
-            map: (params.map as unknown) === true || (params.map as unknown) === "true",
-            cwd,
-          });
-        } catch (err: any) {
-          const mapped = mapFsWriteError(err, absolutePath);
-          return {
-            content: [{ type: "text" as const, text: mapped.message }],
-            isError: true,
-            details: {
-              ptcValue: {
-                tool: "write" as const,
-                path: absolutePath,
-                lines: [] as PtcLine[],
-                warnings: [] as PtcWarning[],
-                ok: false,
-                error: buildPtcError(
-                  mapped.code,
-                  mapped.message,
-                  undefined,
-                  mapped.includeMeta ? { fsCode: err?.code, fsMessage: err?.message } : undefined,
-                ),
+      let callbackStarted = false;
+      try {
+        return await withFileMutationQueue(absolutePath, async () => {
+          callbackStarted = true;
+          let result: WriteResult;
+          try {
+            result = await executeWrite({
+              path: absolutePath,
+              content: params.content,
+              map: (params.map as unknown) === true || (params.map as unknown) === "true",
+              cwd,
+            });
+          } catch (err: any) {
+            return buildWriteFsErrorResult(err, absolutePath);
+          }
+
+          // The result shows no anchors, so none are issued; the file counts as observed, so a
+          // text replace works and an anchored edit asks for a read first.
+          if (result.ptcValue.lines.length > 0) options.onFileAnchored?.(absolutePath, []);
+
+          // Lift binary-content signal into a fatal ptcValue.error envelope so
+          // downstream consumers get the same taxonomy shape as every other tool.
+          // The existing PtcWarning entry is preserved on ptcValue.warnings for
+          // backward compatibility (see AC 12 — warnings namespace alignment).
+          const binaryWarning = result.ptcValue.warnings.find((w) => w.code === "binary-content");
+          if (binaryWarning) {
+            return {
+              content: [{ type: "text" as const, text: result.text }],
+              isError: true,
+              details: {
+                ptcValue: {
+                  ...result.ptcValue,
+                  ok: false,
+                  error: buildPtcError("binary-content", binaryWarning.message),
+                },
+                warnings: result.warnings,
+                contextHygiene: result.contextHygiene,
               },
-              warnings: [] as string[],
-            },
-          };
-        }
+            };
+          }
 
-        // The result shows no anchors, so none are issued; the file counts as observed, so a
-        // text replace works and an anchored edit asks for a read first.
-        if (result.ptcValue.lines.length > 0) options.onFileAnchored?.(absolutePath, []);
+          const bareCrWarning = result.ptcValue.warnings.find((w) => w.code === "bare-cr");
+          if (bareCrWarning) {
+            return {
+              content: [{ type: "text" as const, text: result.text }],
+              isError: true,
+              details: {
+                ptcValue: {
+                  ...result.ptcValue,
+                  ok: false,
+                  error: buildPtcError("bare-cr", bareCrWarning.message),
+                },
+                warnings: result.warnings,
+                contextHygiene: result.contextHygiene,
+              },
+            };
+          }
 
-        // Lift binary-content signal into a fatal ptcValue.error envelope so
-        // downstream consumers get the same taxonomy shape as every other tool.
-        // The existing PtcWarning entry is preserved on ptcValue.warnings for
-        // backward compatibility (see AC 12 — warnings namespace alignment).
-        const binaryWarning = result.ptcValue.warnings.find((w) => w.code === "binary-content");
-        if (binaryWarning) {
           return {
             content: [{ type: "text" as const, text: result.text }],
-            isError: true,
             details: {
-              ptcValue: {
-                ...result.ptcValue,
-                ok: false,
-                error: buildPtcError("binary-content", binaryWarning.message),
-              },
+              ...(result.diff !== undefined ? { diff: result.diff } : {}),
+              ...(result.diffData !== undefined ? { diffData: result.diffData } : {}),
+              ...(result.writeState ? { writeState: result.writeState } : {}),
+              ptcValue: result.ptcValue,
               warnings: result.warnings,
               contextHygiene: result.contextHygiene,
             },
           };
-        }
-
-        const bareCrWarning = result.ptcValue.warnings.find((w) => w.code === "bare-cr");
-        if (bareCrWarning) {
-          return {
-            content: [{ type: "text" as const, text: result.text }],
-            isError: true,
-            details: {
-              ptcValue: {
-                ...result.ptcValue,
-                ok: false,
-                error: buildPtcError("bare-cr", bareCrWarning.message),
-              },
-              warnings: result.warnings,
-              contextHygiene: result.contextHygiene,
-            },
-          };
-        }
-
-        return {
-          content: [{ type: "text" as const, text: result.text }],
-          details: {
-            ...(result.diff !== undefined ? { diff: result.diff } : {}),
-            ...(result.diffData !== undefined ? { diffData: result.diffData } : {}),
-            ...(result.writeState ? { writeState: result.writeState } : {}),
-            ptcValue: result.ptcValue,
-            warnings: result.warnings,
-            contextHygiene: result.contextHygiene,
-          },
-        };
-      });
+        });
+      } catch (err: any) {
+        if (callbackStarted) throw err;
+        return buildWriteFsErrorResult(err, absolutePath);
+      }
     },
     renderCall(args: any, theme: any, context: any = {}) {
       const { path, content } = args as { path: string; content?: string };

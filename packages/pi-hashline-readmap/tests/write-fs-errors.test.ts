@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { WriteToolOptions } from "../src/write.js";
 
-async function getWriteTool(fsOverrides?: Partial<typeof import("node:fs")>) {
+async function getWriteTool(
+  fsOverrides?: Partial<typeof import("node:fs")>,
+  options?: WriteToolOptions,
+  queueRegistrationError?: NodeJS.ErrnoException,
+) {
   vi.resetModules();
   if (fsOverrides) {
     vi.doMock("node:fs", async (importOriginal) => {
@@ -10,14 +15,30 @@ async function getWriteTool(fsOverrides?: Partial<typeof import("node:fs")>) {
   } else {
     vi.doUnmock("node:fs");
   }
+  if (queueRegistrationError) {
+    vi.doMock("@earendil-works/pi-coding-agent", async () => {
+      const actual = await vi.importActual<any>("@earendil-works/pi-coding-agent");
+      return {
+        ...actual,
+        withFileMutationQueue: vi.fn(async () => {
+          throw queueRegistrationError;
+        }),
+      };
+    });
+  } else {
+    vi.doUnmock("@earendil-works/pi-coding-agent");
+  }
 
   const { registerWriteTool } = await import("../src/write.js");
   let captured: any = null;
-  registerWriteTool({
-    registerTool(def: any) {
-      captured = def;
-    },
-  } as any);
+  registerWriteTool(
+    {
+      registerTool(def: any) {
+        captured = def;
+      },
+    } as any,
+    options,
+  );
   if (!captured) throw new Error("write tool was not registered");
   return captured;
 }
@@ -35,6 +56,7 @@ function fsErr(code: string, msg: string): NodeJS.ErrnoException {
 describe("write fs-error mapping", () => {
   afterEach(() => {
     vi.doUnmock("node:fs");
+    vi.doUnmock("@earendil-works/pi-coding-agent");
     vi.resetModules();
     vi.restoreAllMocks();
   });
@@ -43,12 +65,12 @@ describe("write fs-error mapping", () => {
     const tool = await getWriteTool({
       mkdirSync: (() => undefined) as any,
       writeFileSync: (() => {
-        throw fsErr("EACCES", "EACCES: permission denied, open '/root/locked.txt'");
+        throw fsErr("EACCES", "EACCES: permission denied, open '/virtual/locked.txt'");
       }) as any,
     });
     const result = await tool.execute(
       "tc",
-      { path: "/root/locked.txt", content: "hi" },
+      { path: "/virtual/locked.txt", content: "hi" },
       new AbortController().signal,
       undefined,
       { cwd: process.cwd() },
@@ -66,13 +88,108 @@ describe("write fs-error mapping", () => {
     });
     const result = await tool.execute(
       "tc",
-      { path: "/root/locked2.txt", content: "hi" },
+      { path: "/virtual/locked2.txt", content: "hi" },
       new AbortController().signal,
       undefined,
       { cwd: process.cwd() },
     );
     expect(result.isError).toBe(true);
     expect(result.details?.ptcValue?.error?.code).toBe("permission-denied");
+  });
+
+  it("EACCES from Pi queue registration -> same permission-denied envelope without running callback", async () => {
+    const targetPath = "/virtual/denied/locked.txt";
+    const mkdirSync = vi.fn();
+    const writeFileSync = vi.fn();
+    const tool = await getWriteTool(
+      { mkdirSync: mkdirSync as any, writeFileSync: writeFileSync as any },
+      undefined,
+      fsErr("EACCES", `EACCES: permission denied, realpath '${targetPath}'`),
+    );
+    const result = await tool.execute(
+      "tc",
+      { path: targetPath, content: "hi" },
+      new AbortController().signal,
+      undefined,
+      { cwd: "/" },
+    );
+
+    expect(mkdirSync).not.toHaveBeenCalled();
+    expect(writeFileSync).not.toHaveBeenCalled();
+    expect(result.isError).toBe(true);
+    expect(text(result)).toBe(`Permission denied — cannot write: ${targetPath}`);
+    expect(result.details).toMatchObject({
+      warnings: [],
+      ptcValue: {
+        tool: "write",
+        path: targetPath,
+        lines: [],
+        warnings: [],
+        ok: false,
+        error: {
+          code: "permission-denied",
+          message: `Permission denied — cannot write: ${targetPath}`,
+        },
+      },
+    });
+    expect(result.details?.ptcValue?.error?.details).toBeUndefined();
+  });
+
+  it.skipIf(process.getuid?.() === 0)(
+    "EACCES from Pi's real realpath on an inaccessible temp directory -> same envelope",
+    async () => {
+      const { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync } = await import("node:fs");
+      const { tmpdir } = await import("node:os");
+      const { join } = await import("node:path");
+      const root = mkdtempSync(join(tmpdir(), "write-registration-denied-"));
+      const deniedDir = join(root, "denied");
+      const targetPath = join(deniedDir, "locked.txt");
+      mkdirSync(deniedDir);
+      chmodSync(deniedDir, 0o000);
+      try {
+        const tool = await getWriteTool();
+        const result = await tool.execute(
+          "tc",
+          { path: targetPath, content: "hi" },
+          new AbortController().signal,
+          undefined,
+          { cwd: root },
+        );
+
+        expect(result.isError).toBe(true);
+        expect(text(result)).toBe(`Permission denied — cannot write: ${targetPath}`);
+        expect(result.details?.ptcValue?.error?.code).toBe("permission-denied");
+        expect(existsSync(targetPath)).toBe(false);
+      } finally {
+        chmodSync(deniedDir, 0o700);
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it("does not map unrelated callback errors as registration permission failures", async () => {
+    const callbackError = fsErr("EACCES", "callback failed");
+    const tool = await getWriteTool(
+      {
+        mkdirSync: (() => undefined) as any,
+        writeFileSync: (() => undefined) as any,
+      },
+      {
+        onFileAnchored: () => {
+          throw callbackError;
+        },
+      },
+    );
+
+    await expect(
+      tool.execute(
+        "tc",
+        { path: "/virtual/callback-error.txt", content: "hi" },
+        new AbortController().signal,
+        undefined,
+        { cwd: "/" },
+      ),
+    ).rejects.toBe(callbackError);
   });
 
   it("EISDIR on writeFile -> 'Path is a directory — cannot overwrite: <path>'", async () => {
