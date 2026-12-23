@@ -14,11 +14,15 @@
     {
       "text": "Integration branch feat/pi-om2 at 07907d8 in /tmp/opencode/om2.S0sOFL/pi with private dependencies. Workflow feat/pi-om2 c095166 draft PR 20. Pi gates require sbdpi-xct fix on separate branch fix/hashline-queue-permission at /tmp/opencode/om2.S0sOFL/queue.",
       "timestamp": "2026-12-23T23:25:39Z"
+    },
+    {
+      "text": "Pi draft #26 pushed 5ed2e3a (.2 + .5), lint/typecheck green, 430 files 2390 tests passed (4 workers), /tmp/opencode/om2.S0sOFL/gates5. Runtime skill wiring remains .13. .1 and .3 review fixes pending before .7/.8 and installed .9.",
+      "timestamp": "2026-12-23T23:43:15Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "Pi OM: explicit parent sessions, safe publication and scoped Minion recall across the SBD workflow",
   "type": "epic",
-  "updated_at": "2026-12-23T23:25:39Z"
+  "updated_at": "2026-12-23T23:43:15Z"
 }
