@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "om2-worker-2",
   "blocked_by": [],
   "blocks": [
     "sbdpi-h8w.10",
@@ -11,8 +11,8 @@
   "labels": [],
   "parent": "sbdpi-h8w",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "Exclude OM before Minion startup and skip waits for parent tools",
   "type": "task",
-  "updated_at": "2026-12-23T22:43:20Z"
+  "updated_at": "2026-12-23T23:04:58Z"
 }
