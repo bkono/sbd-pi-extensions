@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-23T22:43:15Z",
+  "description": "Build the calibration scenario and scorer from OM-2 #18. Fix task, tools, observer, long turn, parallel assignments, corrections, skill loads, literal recall and idle wake. Accept captured runs with model/profile, usage and timing. Isolate Git patch headers from user formatting. No runtime variant, live spend or changes to shared fixtures.\n\nOwn packages/pi-om-extension/scripts/om-eval/ and src/__tests__/om-eval.test.ts with private synthetic runs.\nIndependent start. OM-2 · Read `git show beadwork:attachments/sbdpi-h8w/pi-om-punch-list.md` including Delivery contract and Left out on purpose. One scope, no compatibility. Synthetic data and isolated homes only unless separately approved.\n\n## Predicate\nThe grader rejects cheaper runs that lose an instruction, assignment, qualification or completion and separates missing evidence from zero. It reports repeated reads, first hit, cache-weighted input with explicit weights, observer cost, tail latency, failures, cold starts and spread.\n\n## Evidence\nRun `npm run test -w @solvedbydev/pi-om-extension -- om-eval.test.ts`. Score paired synthetic good, missing-owner, missing-skill, misleading-recall, failed and missing-usage runs. Check hand-computed metrics and identical path verdict under hostile Git prefix/color settings. Record the input format and invocation beside the driver.",
+  "id": "sbdpi-h8w.6",
+  "labels": [],
+  "parent": "sbdpi-h8w",
+  "priority": 1,
+  "status": "open",
+  "title": "Grade long-run Pi memory quality and costs reproducibly offline",
+  "type": "task",
+  "updated_at": "2026-12-23T22:43:15Z"
+}
