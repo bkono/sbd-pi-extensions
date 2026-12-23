@@ -13,11 +13,15 @@
     {
       "text": "om2-worker-4 on om2/task-4 at /tmp/opencode/om2.S0sOFL/w4 base/head e671ac0. Next implement predicate and run focused + root gates; evidence /tmp/opencode/om2.S0sOFL/log4.",
       "timestamp": "2026-12-23T23:04:59Z"
+    },
+    {
+      "text": "c98ca24: actual e671ac0 installed updater success verified in /tmp/opencode/om2.S0sOFL/upgrade.y3vPGU. Review evidence /tmp/opencode/w4-review-7sak7Q/results.json: predecessor writes checkout/install.json before handing off, rejection preserves Pi settings and pi.json. Fix docs and test representation before acceptance.",
+      "timestamp": "2026-12-23T23:18:21Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Install bundled OM and Minions together in sbd-workflow",
   "type": "task",
-  "updated_at": "2026-12-23T23:04:59Z"
+  "updated_at": "2026-12-23T23:18:21Z"
 }
