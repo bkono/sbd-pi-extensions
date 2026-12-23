@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-23T22:43:15Z",
+  "description": "Remove currentTask, suggestedResponse, prior/latest variants, extractor requests, carry-forward state, unsolicited tags and continuation reminder from synchronous and buffered paths. Preserve title and recall. Pass entry IDs from ContextUnit through observer input into the attributed transcript for both paths. Keep user corrections raw and distinguish lifecycle packets. No synthetic goal or status tracker. Supersedes sbdpi-f51.7.\n\nOwn packages/pi-om-extension/src/ (runtime.ts, state.ts, observer.ts, reflector.ts, upstream/{prompts,parse}.ts, context.ts, __tests__/{helpers,parity,units,regressions,runtime}.ts or corresponding .test.ts, __tests__/request-grounding.test.ts).\nRequires sbdpi-h8w.1, sbdpi-h8w.3. OM-2 · Read `git show beadwork:attachments/sbdpi-h8w/pi-om-punch-list.md` including Delivery contract and Left out on purpose. One scope, no compatibility. Synthetic data and isolated homes only unless separately approved.\n\n## Predicate\nStored chunks, reflections, the next observer prompt and model-visible input omit task/reply hints. Later corrections remain authoritative. Both observer paths carry the correct source for each rendered message.\n\n## Evidence\nRun `npm run test -w @solvedbydev/pi-om-extension -- request-grounding.test.ts`. Use a faux provider returning unsolicited hints. Correct the goal, inject a child result, activate, reflect, compact and replay. Inspect outgoing prompts and records, including multiple messages per entry. Expect the correction, attribution, title and recall, with no stale instructions. Run the full OM suite to replace obsolete assertions.",
+  "id": "sbdpi-h8w.7",
+  "labels": [],
+  "parent": "sbdpi-h8w",
+  "priority": 1,
+  "status": "open",
+  "title": "Ground observation and reflection in the protected request and source entries",
+  "type": "task",
+  "updated_at": "2026-12-23T22:43:15Z"
+}
