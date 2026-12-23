@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "om2-worker-4",
   "blocked_by": [],
   "blocks": [
     "sbdpi-h8w.9"
@@ -10,8 +10,8 @@
   "labels": [],
   "parent": "sbdpi-h8w",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "Install bundled OM and Minions together in sbd-workflow",
   "type": "task",
-  "updated_at": "2026-12-23T22:48:34Z"
+  "updated_at": "2026-12-23T23:04:59Z"
 }
