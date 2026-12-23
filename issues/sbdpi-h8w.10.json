@@ -15,11 +15,15 @@
     {
       "text": "om2-worker-10 on om2/task-10 base/head d0b949a987390f85d69b4b7a20beea6d8abe16c3 in /tmp/opencode/om2.S0sOFL/w10. Next: task-bound dispatch with synthetic contributor, proof under /tmp/opencode/om2.S0sOFL/log10.",
       "timestamp": "2026-12-23T23:29:29Z"
+    },
+    {
+      "text": "At 95ba3d4 reproduced cross-parent discovery in synthetic probe.sDtU1h: requireAgent(proofprobe) changed from parentA to parentB despite A.agentDirs() containing only A. Both production dispatch paths use this global lookup. Fix required before acceptance.",
+      "timestamp": "2026-12-23T23:50:09Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Bind optional group references to individual Minion dispatches",
   "type": "task",
-  "updated_at": "2026-12-23T23:29:29Z"
+  "updated_at": "2026-12-23T23:50:09Z"
 }
