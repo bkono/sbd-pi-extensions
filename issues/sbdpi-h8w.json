@@ -18,11 +18,15 @@
     {
       "text": "Pi draft #26 pushed 5ed2e3a (.2 + .5), lint/typecheck green, 430 files 2390 tests passed (4 workers), /tmp/opencode/om2.S0sOFL/gates5. Runtime skill wiring remains .13. .1 and .3 review fixes pending before .7/.8 and installed .9.",
       "timestamp": "2026-12-23T23:43:15Z"
+    },
+    {
+      "text": "Pi PR #26 at 4e3835d integrates .1/.2/.3/.5, 432 files 2416 tests green, lint/typecheck, gates1. .7 and .8 implementing on 4e3835d in w7,w8; .9 installed terminal harness on workflow c095166 with Pi ed9f4b5 in w9. .6 correcting durable grant scope and reasoning comparison, .10 fixing pending launch revocation and cross-parent discovery. Worktrees/logs in /tmp/opencode/om2.S0sOFL.",
+      "timestamp": "2026-12-23T23:52:58Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "Pi OM: explicit parent sessions, safe publication and scoped Minion recall across the SBD workflow",
   "type": "epic",
-  "updated_at": "2026-12-23T23:43:15Z"
+  "updated_at": "2026-12-23T23:52:58Z"
 }
