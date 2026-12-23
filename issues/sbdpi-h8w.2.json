@@ -2,6 +2,7 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [
+    "sbdpi-h8w.10",
     "sbdpi-h8w.9"
   ],
   "created": "2026-12-23T22:43:13Z",
@@ -13,5 +14,5 @@
   "status": "open",
   "title": "Exclude OM before Minion startup and skip waits for parent tools",
   "type": "task",
-  "updated_at": "2026-12-23T22:43:18Z"
+  "updated_at": "2026-12-23T22:43:20Z"
 }
