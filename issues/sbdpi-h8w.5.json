@@ -13,11 +13,15 @@
     {
       "text": "om2-worker-5 on om2/task-5 at /tmp/opencode/om2.S0sOFL/w5 base/head 07907d8. Next implement predicate and run focused + root gates; evidence /tmp/opencode/om2.S0sOFL/log5.",
       "timestamp": "2026-12-23T23:05:00Z"
+    },
+    {
+      "text": "Provisional d824748 on om2/task-5. Not accepted: root tests red on sbdpi-xct; independent review underway. Reapply on green base and gate before integration.",
+      "timestamp": "2026-12-23T23:18:21Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Reconstruct retained skill instructions from branch evidence",
   "type": "task",
-  "updated_at": "2026-12-23T23:05:00Z"
+  "updated_at": "2026-12-23T23:18:21Z"
 }
