@@ -9,6 +9,12 @@
   "id": "sbdpi-h8w.6",
   "labels": [],
   "parent": "sbdpi-h8w",
+  "comments": [
+    {
+      "text": "om2-worker-6 on om2/task-6 at /tmp/opencode/om2.S0sOFL/w6 base/head 07907d8. Next implement predicate and run focused + root gates; evidence /tmp/opencode/om2.S0sOFL/log6.",
+      "timestamp": "2026-12-23T23:05:00Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Grade long-run Pi memory quality and costs reproducibly offline",
