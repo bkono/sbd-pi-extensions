@@ -18,11 +18,15 @@
     {
       "text": "Uncommitted diff c4297f0bdd755f41cff1721bec566a158c8439f60f3ec34552d0eefa300d96c8 in /tmp/opencode/om2.S0sOFL/log2/worktree.patch under review. Reapply on green sbdpi-xct base before committing.",
       "timestamp": "2026-12-23T23:25:40Z"
+    },
+    {
+      "text": "Accepted d0b949a987390f85d69b4b7a20beea6d8abe16c3 on feat/pi-om2. Reviewed diff c4297f0b unchanged on d0ca877. Root lint/typecheck and 2381 tests passed at /tmp/opencode/om2.S0sOFL/gates2. Host proof remains .9.",
+      "timestamp": "2026-12-23T23:29:26Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Exclude OM before Minion startup and skip waits for parent tools",
   "type": "task",
-  "updated_at": "2026-12-23T23:25:40Z"
+  "updated_at": "2026-12-23T23:29:26Z"
 }
