@@ -13,6 +13,7 @@ import {
   config,
   contextMessages,
   deferred,
+  enableOM,
   type FakeRegistry,
   fakeRegistry,
   makeHost,
@@ -40,6 +41,7 @@ describe("review regressions", () => {
 
   beforeEach(() => {
     session = newSession();
+    enableOM(session);
     registry = fakeRegistry();
     host = makeHost(session, registry);
     om = new SessionOM(session.getSessionId(), config());

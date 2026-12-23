@@ -27,6 +27,13 @@ import { type ModelAccess, resolveModelCandidates } from "./models.js";
 import { observe } from "./observer.js";
 import { reflect } from "./reflector.js";
 import {
+  type EffectiveOM,
+  effectiveModeFromSession,
+  isOMDisabled,
+  type OMInvalidationReason,
+  type OMModeKind,
+} from "./session-control.js";
+import {
   type ActivationTrigger,
   type ChunkData,
   hasActiveMemory,
@@ -50,6 +57,8 @@ export interface Host {
   registry: ModelAccess;
   model: Model<Api> | undefined;
   branch(): SessionEntry[];
+  /** All session entries (for session-wide control state); defaults to the active branch. */
+  entries?(): SessionEntry[];
   projection(): ProjectedSessionEntry[];
   isIdle(): boolean;
   appendEntry(customType: string, data: unknown): void;
@@ -202,6 +211,8 @@ export class SessionOM {
   /** Bumps on `/tree`; background results started in an older epoch are dropped. */
   private epoch = 0;
   private readonly abort = new AbortController();
+  private inflight = new AbortController();
+  private lastModeKind: OMModeKind | undefined;
   private disposed = false;
   private lastHost: Host | undefined;
   private lastError: string | undefined;
@@ -220,11 +231,20 @@ export class SessionOM {
   constructor(
     readonly sessionId: string,
     private readonly config: ResolvedOMConfig,
+    private readonly options: {
+      onInvalidate?: (reason: OMInvalidationReason) => void;
+    } = {},
   ) {}
 
-  dispose(): void {
+  dispose(reason?: OMInvalidationReason): void {
+    if (this.disposed) return;
+    if (reason) this.invalidateJobs(this.lastHost, reason);
     this.disposed = true;
     this.abort.abort();
+    this.inflight.abort();
+    this.pending = [];
+    this.pendingEdits.clear();
+    this.bufferedReflection = undefined;
   }
 
   /** Background work, for tests and shutdown. */
@@ -240,6 +260,7 @@ export class SessionOM {
 
   onModelSelect(host: Host): void {
     this.lastHost = host;
+    this.syncMode(host);
     this.refreshStatus();
   }
 
@@ -249,25 +270,79 @@ export class SessionOM {
 
   /** `/tree` moved the leaf: uncommitted work and buffered results belong to the old branch. */
   onTreeChange(host: Host): void {
-    this.epoch += 1;
-    this.pending = [];
-    this.pendingEdits.clear();
-    this.sweepDue = false;
-    this.bufferedReflection = undefined;
-    this.sectionCache = undefined;
+    this.lastHost = host;
+    this.invalidateJobs(host, "branch");
     this.firstRequestOfRun = true;
     this.record("tree", host.now(), host);
+    this.lastModeKind = this.effectiveMode(host).kind;
     this.refreshStatus();
+  }
+
+  /**
+   * Effective mode derived from the explicit session choice, the active branch's published
+   * memory/omissions, the emergency disable and observer availability.
+   */
+  effectiveMode(host: Host): EffectiveOM {
+    const branch = host.branch();
+    return effectiveModeFromSession({
+      sessionId: this.sessionId,
+      entries: host.entries?.() ?? branch,
+      branch,
+      config: this.config,
+      registry: host.registry,
+      env: host.env,
+    });
+  }
+
+  /** Re-derive mode at a hook or async completion and invalidate outstanding work if it left active. */
+  syncMode(host: Host): EffectiveOM {
+    const mode = this.effectiveMode(host);
+    if (this.lastModeKind === "active" && mode.kind !== "active") {
+      this.invalidateJobs(host, mode.disabled ? "disable" : "pause");
+    }
+    this.lastModeKind = mode.kind;
+    return mode;
+  }
+
+  /** Apply a control-state change immediately: state-only write, invalidate on pause/disable. */
+  onControlChanged(host: Host): EffectiveOM {
+    this.lastHost = host;
+    const previous = this.lastModeKind;
+    const mode = this.effectiveMode(host);
+    if (mode.kind !== "active") {
+      if (previous === "active" || this.hasOutstandingWork()) {
+        this.invalidateJobs(host, mode.disabled ? "disable" : "pause");
+      }
+    } else if (previous !== "active") {
+      this.firstRequestOfRun = true;
+    }
+    this.lastModeKind = mode.kind;
+    this.updateStatus(host, host.projection(), this.state(host));
+    return mode;
+  }
+
+  refresh(host: Host): EffectiveOM {
+    this.lastHost = host;
+    const mode = this.syncMode(host);
+    this.updateStatus(host, host.projection(), this.state(host));
+    return mode;
   }
 
   /** `context`: run-start activation and reflection (Mastra step 0). Never edits messages. */
   async onContext(host: Host): Promise<void> {
     if (this.disposed) return;
     this.lastHost = host;
+    const mode = this.syncMode(host);
     if (!this.firstRequestOfRun) return;
     this.firstRequestOfRun = false;
     const startedAt = host.now();
+    if (mode.kind !== "active") {
+      this.record("context", startedAt, host, mode.kind === "paused" ? "paused" : "off");
+      return;
+    }
+    const epoch = this.epoch;
     await this.prepareRunStart(host.projection(), host, this.models(host));
+    if (epoch !== this.epoch || this.disposed) return;
     this.record("context", startedAt, host, "run start");
   }
 
@@ -279,12 +354,38 @@ export class SessionOM {
   onSystem(messages: AgentMessage[], host: Host): AgentMessage[] | undefined {
     if (this.disposed) return undefined;
     this.lastHost = host;
+    const mode = this.syncMode(host);
     const lead = messages[0] as
       | { role?: string; sections?: Record<string, string | null> }
       | undefined;
     if (!lead || lead.role !== "system") return undefined;
     const projection = host.projection();
     const state = this.state(host);
+    if (mode.kind === "off") {
+      // Fresh off: preserve the input exactly; no memory, recall, reminder or omissions.
+      this.updateStatus(host, projection, state);
+      return undefined;
+    }
+    if (mode.kind === "paused") {
+      // Paused: existing published memory stays readable, but this hook edits nothing new.
+      const section = this.section(state, host);
+      const memory = hasActiveMemory(state);
+      this.updateStatus(host, projection, state);
+      if (!memory && section === undefined && lead.sections?.[OM_SECTION] === undefined) {
+        return undefined;
+      }
+      const sections = { ...(lead.sections ?? {}) };
+      if (section === undefined) delete sections[OM_SECTION];
+      else sections[OM_SECTION] = section;
+      const reminder = memory
+        ? [{ role: "user", content: CONTINUATION_REMINDER, timestamp: 0 } as AgentMessage]
+        : [];
+      return [
+        { ...(messages[0] as object), sections } as AgentMessage,
+        ...reminder,
+        ...messages.slice(1),
+      ];
+    }
 
     // Omit observed entries whose context edits are not committed yet.
     const idsByKey = new Map<string, string[]>();
@@ -362,7 +463,14 @@ export class SessionOM {
   ): Promise<SessionBoundaryDraft[]> {
     if (this.disposed) return [];
     this.lastHost = host;
+    const mode = this.syncMode(host);
     const startedAt = host.now();
+    if (mode.kind !== "active") {
+      this.updateStatus(host, input.contextEntries, this.state(host));
+      this.record("turn_end", startedAt, host, mode.kind === "paused" ? "paused" : "off");
+      return [];
+    }
+    const epoch = this.epoch;
     const candidates = this.models(host);
 
     let state = this.state(host);
@@ -381,10 +489,16 @@ export class SessionOM {
 
     if (status.mustBlock && !this.backedOff("block", host)) {
       await this.blockingObserve(input.contextEntries, host, candidates, "block");
+      if (epoch !== this.epoch || this.disposed) return [];
       status = computeStatus(units, this.state(host), thresholdsFor(this.config, host.model));
     }
 
     await this.maybeReflect(host, candidates);
+    if (epoch !== this.epoch || this.disposed) return [];
+    if (this.effectiveMode(host).kind !== "active") {
+      this.updateStatus(host, input.contextEntries, this.state(host));
+      return [];
+    }
     this.updateStatus(host, input.contextEntries, this.state(host));
     this.record("turn_end", startedAt, host, `pending ${formatK(status.pendingTokens)}`);
     return this.flushDrafts(input.contextEntries, host);
@@ -394,7 +508,13 @@ export class SessionOM {
   onSettle(input: { contextEntries: ProjectedSessionEntry[] }, host: Host): SessionBoundaryDraft[] {
     if (this.disposed) return [];
     this.lastHost = host;
+    const mode = this.syncMode(host);
     const startedAt = host.now();
+    if (mode.kind !== "active") {
+      this.updateStatus(host, input.contextEntries, this.state(host));
+      this.record("settle", startedAt, host, mode.kind === "paused" ? "paused" : "off");
+      return [];
+    }
     const state = this.state(host);
     const status = computeStatus(
       this.units(input.contextEntries),
@@ -419,10 +539,14 @@ export class SessionOM {
   ): Promise<{ firstKeptEntryId: string; summary: string } | undefined> {
     if (this.disposed) return undefined;
     this.lastHost = host;
+    const mode = this.syncMode(host);
+    if (mode.kind !== "active") return undefined;
+    const epoch = this.epoch;
     const startedAt = host.now();
     const projection = host.projection();
     await this.blockingObserve(projection, host, this.models(host), "compaction", signal);
-    if (signal?.aborted) return undefined;
+    if (signal?.aborted || epoch !== this.epoch || this.disposed) return undefined;
+    if (this.effectiveMode(host).kind !== "active") return undefined;
     this.appendPending(host, { includeActivations: false });
     const state = this.state(host);
     if (!hasActiveMemory(state)) return undefined;
@@ -461,6 +585,8 @@ export class SessionOM {
   /** `session_compact`: the compaction landed, so pending activations can be written now. */
   onCompacted(host: Host): void {
     if (this.disposed) return;
+    this.lastHost = host;
+    if (this.syncMode(host).kind !== "active") return;
     this.appendPending(host, { includeActivations: true });
     this.sweepDue = true;
     this.prefixReset = true;
@@ -481,13 +607,14 @@ export class SessionOM {
    */
   prefixSignal(host: Host): { moved: boolean } | undefined {
     if (this.disposed) return undefined;
+    const mode = this.effectiveMode(host);
     const model = host.model ? `${host.model.provider}/${host.model.id}` : "";
     const key = `${this.section(this.state(host), host) ?? ""}\u0000${model}`;
     const moved =
       this.prefixReset || (this.lastPrefixKey !== undefined && key !== this.lastPrefixKey);
     this.prefixReset = false;
     this.lastPrefixKey = key;
-    if (this.disabledReason(host)) return undefined;
+    if (mode.kind !== "active") return undefined;
     return { moved };
   }
 
@@ -496,6 +623,8 @@ export class SessionOM {
   // ---------------------------------------------------------------------------
 
   snapshot(host: Host): {
+    sessionId: string;
+    mode: EffectiveOM;
     state: OMState;
     status: OMStatus;
     bufferInFlight: boolean;
@@ -507,7 +636,10 @@ export class SessionOM {
     lastFailover?: string;
   } {
     const state = this.state(host);
+    const mode = this.effectiveMode(host);
     return {
+      sessionId: this.sessionId,
+      mode,
       state,
       status: computeStatus(
         this.units(host.projection()),
@@ -540,8 +672,12 @@ export class SessionOM {
   // Internals
   // ---------------------------------------------------------------------------
 
+  private emergencyDisabled(host: Host): boolean {
+    return isOMDisabled(this.config, host.env ?? process.env);
+  }
+
   private disabledReason(host: Host): string | undefined {
-    if (this.config.disabled) return "disabled by PI_OM_DISABLE";
+    if (this.emergencyDisabled(host)) return "disabled by PI_OM_DISABLE";
     if (resolveModelCandidates(host.registry, this.config.modelOverride).length === 0) {
       return "no observer model: sign in to Codex or Anthropic, or set PI_OM_MODEL=provider/model";
     }
@@ -550,7 +686,7 @@ export class SessionOM {
 
   /** Observer/reflector models; empty when OM may not start new model work. */
   private models(host: Host): Model<Api>[] {
-    if (this.config.disabled) return [];
+    if (this.emergencyDisabled(host)) return [];
     return resolveModelCandidates(host.registry, this.config.modelOverride);
   }
 
@@ -619,6 +755,7 @@ export class SessionOM {
     host: Host,
     candidates: Model<Api>[],
   ): Promise<void> {
+    const epoch = this.epoch;
     const state = this.state(host);
     const units = this.units(projection);
     const status = computeStatus(units, state, thresholdsFor(this.config, host.model));
@@ -628,6 +765,7 @@ export class SessionOM {
     }
 
     await this.maybeReflect(host, candidates);
+    if (epoch !== this.epoch || this.disposed) return;
 
     const after = computeStatus(units, this.state(host), thresholdsFor(this.config, host.model));
     if (after.mustBlock && !this.backedOff("block", host)) {
@@ -719,17 +857,26 @@ export class SessionOM {
     host: Host,
     candidates: Model<Api>[],
   ): void {
+    if (this.effectiveMode(host).kind !== "active") return;
     if (candidates.length === 0 || this.bufferOp || this.backedOff("buffer", host)) return;
     if (!shouldBuffer(status, thresholdsFor(this.config, host.model))) return;
     const slice = selectSafePrefix(status.unbuffered);
     if (slice.length === 0) return;
     const startedAt = host.now();
     const epoch = this.epoch;
-    const op = this.observeChunk(slice, state, host, candidates, { buffered: true })
+    const operationSignal = this.requestSignal();
+    const op = this.observeChunk(slice, state, host, candidates, {
+      buffered: true,
+      signal: operationSignal,
+    })
       .then((chunk) => {
         if (this.disposed) return;
         if (epoch !== this.epoch) {
           this.record("dropped", startedAt, host, "chunk from another branch");
+          return;
+        }
+        if (this.effectiveMode(host).kind !== "active") {
+          this.record("dropped", startedAt, host, "chunk after session control changed");
           return;
         }
         this.pending.push({ customType: OM_CHUNK, data: chunk });
@@ -745,7 +892,8 @@ export class SessionOM {
         if (host.isIdle()) this.appendPending(host, { includeActivations: false });
       })
       .catch((error: unknown) => {
-        if (this.disposed) return;
+        if (this.disposed || epoch !== this.epoch) return;
+        if (this.effectiveMode(host).kind !== "active") return;
         this.bumpBackoff("buffer", host);
         this.fail(host, error);
       })
@@ -764,7 +912,8 @@ export class SessionOM {
     candidates: Model<Api>[],
     options: { buffered: boolean; signal?: AbortSignal },
   ): Promise<ChunkData> {
-    const signal = options.signal;
+    const operationSignal = options.signal ?? this.requestSignal();
+    if (operationSignal.aborted || this.disposed) throw new Error("observation cancelled");
     const result = await observe(
       host.registry,
       candidates,
@@ -784,10 +933,11 @@ export class SessionOM {
         toolResultMaxTokens: this.config.observerToolResultMaxTokens,
       },
       {
-        signal: signal ? AbortSignal.any([this.abort.signal, signal]) : this.abort.signal,
+        signal: operationSignal,
         timeoutMs: this.config.modelCallTimeoutMs,
       },
     );
+    if (operationSignal.aborted || this.disposed) throw new Error("observation cancelled");
     if (result.failures.length > 0) this.recordFailover(host, result.failures, result.model);
     else this.lastFailover = undefined;
     const entryIds = units.map((unit) => unit.entryId);
@@ -838,12 +988,15 @@ export class SessionOM {
     trigger: "block" | "compaction",
     signal?: AbortSignal,
   ): Promise<void> {
+    if (this.effectiveMode(host).kind !== "active") return;
     const startedAt = host.now();
     const epoch = this.epoch;
+    const operationSignal = this.requestSignal(signal);
     this.blocking = "waiting for buffered observation";
     this.refreshStatus();
     try {
       await withTimeout(this.bufferOp, this.config.bufferWaitMs);
+      if (!this.operationActive(epoch, host, operationSignal)) return;
       let state = this.state(host);
       const units = this.units(entries);
       let status = computeStatus(units, state, thresholdsFor(this.config, host.model));
@@ -851,7 +1004,7 @@ export class SessionOM {
       state = this.state(host);
       status = computeStatus(units, state, thresholdsFor(this.config, host.model));
       if (trigger === "block" && !status.mustBlock) return;
-      if (candidates.length === 0 || signal?.aborted) return;
+      if (candidates.length === 0 || operationSignal.aborted) return;
 
       let remaining = status.unbuffered.filter((unit) => unit.read);
       if (trigger === "compaction")
@@ -864,18 +1017,26 @@ export class SessionOM {
       const chunks: ChunkData[] = new Array(batches.length);
       let next = 0;
       const worker = async () => {
-        while (next < batches.length) {
+        while (true) {
+          if (!this.operationActive(epoch, host, operationSignal)) return;
+          if (next >= batches.length) return;
           const index = next++;
-          chunks[index] = await this.observeChunk(batches[index]!, state, host, candidates, {
-            buffered: false,
-            signal,
-          });
+          try {
+            chunks[index] = await this.observeChunk(batches[index]!, state, host, candidates, {
+              buffered: false,
+              signal: operationSignal,
+            });
+          } catch (error) {
+            if (!this.operationActive(epoch, host, operationSignal)) return;
+            throw error;
+          }
+          if (!this.operationActive(epoch, host, operationSignal)) return;
         }
       };
       await Promise.all(
         Array.from({ length: Math.min(BLOCKING_CONCURRENCY, batches.length) }, worker),
       );
-      if (epoch !== this.epoch || this.disposed || signal?.aborted) return;
+      if (!this.operationActive(epoch, host, operationSignal)) return;
       for (const chunk of chunks) this.pending.push({ customType: OM_CHUNK, data: chunk });
       const titled = chunks.filter((chunk) => chunk.threadTitle).at(-1);
       if (titled) this.maybeApplyTitle(host, titled);
@@ -885,7 +1046,7 @@ export class SessionOM {
       this.backoff.delete("block");
       this.record("block", startedAt, host, `${batches.length} batches`);
     } catch (error) {
-      if (!this.disposed && !signal?.aborted) {
+      if (this.operationActive(epoch, host, operationSignal)) {
         this.bumpBackoff("block", host);
         this.fail(host, error);
       }
@@ -929,7 +1090,7 @@ export class SessionOM {
   }
 
   private async maybeReflect(host: Host, candidates: Model<Api>[]): Promise<void> {
-    if (candidates.length === 0) return;
+    if (candidates.length === 0 || this.effectiveMode(host).kind !== "active") return;
     let state = this.state(host);
     if (this.bufferedReflection && !this.reflectionBasisValid(this.bufferedReflection, state)) {
       this.bufferedReflection = undefined;
@@ -957,6 +1118,8 @@ export class SessionOM {
         this.refreshStatus();
         try {
           await withTimeout(this.reflectionOp, this.config.bufferWaitMs);
+          if (epoch !== this.epoch || this.disposed) return;
+          if (this.effectiveMode(host).kind !== "active") return;
           state = this.state(host);
           if (
             this.bufferedReflection &&
@@ -971,13 +1134,14 @@ export class SessionOM {
             renderActiveObservations(state),
             this.config.reflectionTokens,
             {
-              signal: this.abort.signal,
+              signal: this.requestSignal(),
               timeoutMs: this.config.modelCallTimeoutMs,
               priorCurrentTask: state.latestTask ?? state.currentTask,
               priorSuggestedResponse: state.latestSuggestion ?? state.suggestedResponse,
             },
           );
           if (epoch !== this.epoch || this.disposed) return;
+          if (this.effectiveMode(host).kind !== "active") return;
           if (result.failures.length > 0) this.recordFailover(host, result.failures, result.model);
           else this.lastFailover = undefined;
           this.pushReflection(state, host, {
@@ -994,7 +1158,11 @@ export class SessionOM {
             `${formatK(state.observationTokens)} → ${formatK(result.observationTokens)}`,
           );
         } catch (error) {
-          if (!this.disposed) {
+          if (
+            !this.disposed &&
+            epoch === this.epoch &&
+            this.effectiveMode(host).kind === "active"
+          ) {
             this.bumpBackoff("reflect", host);
             this.fail(host, error);
           }
@@ -1034,12 +1202,13 @@ export class SessionOM {
       {
         buffered: true,
 
-        signal: this.abort.signal,
+        signal: this.requestSignal(),
         timeoutMs: this.config.modelCallTimeoutMs,
       },
     )
       .then((result) => {
         if (this.disposed || epoch !== this.epoch) return;
+        if (this.effectiveMode(host).kind !== "active") return;
         if (result.failures.length > 0) this.recordFailover(host, result.failures, result.model);
         else this.lastFailover = undefined;
         this.bufferedReflection = {
@@ -1057,7 +1226,8 @@ export class SessionOM {
         );
       })
       .catch((error: unknown) => {
-        if (this.disposed) return;
+        if (this.disposed || epoch !== this.epoch) return;
+        if (this.effectiveMode(host).kind !== "active") return;
         this.bumpBackoff("reflect", host);
         this.fail(host, error);
       })
@@ -1107,6 +1277,11 @@ export class SessionOM {
     entries: readonly ProjectedSessionEntry[],
     host: Host,
   ): SessionBoundaryDraft[] {
+    if (this.effectiveMode(host).kind !== "active") {
+      this.pending = [];
+      this.pendingEdits.clear();
+      return [];
+    }
     const drafts: SessionBoundaryDraft[] = this.pending.map((draft) => ({
       type: "custom" as const,
       customType: draft.customType,
@@ -1133,7 +1308,7 @@ export class SessionOM {
 
   /** Writes pending drafts outside a boundary. Activations need their edits, so they wait. */
   private appendPending(host: Host, options: { includeActivations: boolean }): void {
-    if (this.disposed) return;
+    if (this.disposed || this.effectiveMode(host).kind !== "active") return;
     const keep: OMEntryDraft[] = [];
     for (const draft of this.pending) {
       if (draft.customType === OM_ACTIVATION && !options.includeActivations) keep.push(draft);
@@ -1196,6 +1371,49 @@ export class SessionOM {
     }
   }
 
+  private hasOutstandingWork(): boolean {
+    return Boolean(
+      this.bufferOp ||
+        this.reflectionOp ||
+        this.pending.length > 0 ||
+        this.pendingEdits.size > 0 ||
+        this.bufferedReflection ||
+        this.sweepDue,
+    );
+  }
+
+  private invalidateJobs(host: Host | undefined, reason: OMInvalidationReason): void {
+    const had = this.hasOutstandingWork();
+    this.epoch += 1;
+    this.inflight.abort();
+    this.inflight = new AbortController();
+    this.pending = [];
+    this.pendingEdits.clear();
+    this.sweepDue = false;
+    this.bufferedReflection = undefined;
+    this.sectionCache = undefined;
+    const currentHost = host ?? this.lastHost;
+    if (had && currentHost) {
+      this.record("dropped", currentHost.now(), currentHost, `invalidated · ${reason}`);
+    }
+    this.options.onInvalidate?.(reason);
+  }
+
+  private requestSignal(external?: AbortSignal): AbortSignal {
+    const signals = [this.abort.signal, this.inflight.signal];
+    if (external) signals.push(external);
+    return signals.length === 1 ? signals[0]! : AbortSignal.any(signals);
+  }
+
+  private operationActive(epoch: number, host: Host, signal: AbortSignal): boolean {
+    return (
+      !this.disposed &&
+      epoch === this.epoch &&
+      !signal.aborted &&
+      this.effectiveMode(host).kind === "active"
+    );
+  }
+
   private refreshStatus(): void {
     const host = this.lastHost;
     if (!host || this.disposed) return;
@@ -1216,13 +1434,18 @@ export class SessionOM {
       state,
       thresholdsFor(this.config, host.model),
     );
+    const mode = this.effectiveMode(host);
+    const head =
+      mode.kind === "active"
+        ? `OM ${formatK(status.pendingTokens)}/${formatK(status.threshold)}`
+        : `OM ${mode.kind}${mode.disabled ? " · disabled by PI_OM_DISABLE" : mode.reason === "no-observer" ? " · no observer model" : ""} · ${formatK(status.pendingTokens)}/${formatK(status.threshold)}`;
     const parts = [
-      `OM ${formatK(status.pendingTokens)}/${formatK(status.threshold)}`,
+      head,
       `mem ${formatK(state.observationTokens)}/${formatK(this.config.reflectionTokens)}`,
     ];
-    const off = this.disabledReason(host);
-    if (off) parts.push(`paused · ${off}`);
-    else if (this.blocking) parts.push(`⏳ ${this.blocking}`);
+    if (mode.kind !== "active") {
+      if (mode.published) parts.push("read-only");
+    } else if (this.blocking) parts.push(`⏳ ${this.blocking}`);
     else {
       if (this.bufferOp) parts.push("observing…");
       if (this.reflectionOp) parts.push("reflecting…");

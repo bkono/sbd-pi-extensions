@@ -15,6 +15,7 @@ import {
   append,
   assistantToolCall,
   commit,
+  enableOM,
   fakeModel,
   fakeRegistry,
   newSession,
@@ -56,8 +57,9 @@ function line(
   );
 }
 
-function extension() {
+function extension(options: { enabled?: boolean } = {}) {
   const session = newSession();
+  if (options.enabled !== false) enableOM(session);
   const registry = fakeRegistry();
   const hooks = new Map<string, (event: unknown, ctx: ExtensionContext) => unknown>();
   let renderer: EntryRenderer<ActivationData> | undefined;

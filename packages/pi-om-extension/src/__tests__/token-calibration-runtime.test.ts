@@ -10,6 +10,7 @@ import {
   append,
   assistantText,
   config,
+  enableOM,
   fakeModel,
   fakeRegistry,
   makeHost,
@@ -25,6 +26,7 @@ describe("candidate main-model threshold calibration", () => {
     ["openai-codex", "gpt-6.1-sol", false],
   ])("buffers %s/%s at the effective interval", async (provider, id, buffers) => {
     const session = newSession();
+    enableOM(session);
     const registry = fakeRegistry();
     const host = makeHost(session, registry, { model: fakeModel(provider, id) });
     const om = new SessionOM(session.getSessionId(), config());
@@ -45,6 +47,7 @@ describe("candidate main-model threshold calibration", () => {
     ["openai-codex", "gpt-6.1-sol", false, 1],
   ])("compacts %s/%s with its effective raw tail and batch size", async (provider, id, observesPenultimate, batches) => {
     const session = newSession();
+    enableOM(session);
     const registry = fakeRegistry([]);
     const host = makeHost(session, registry, { model: fakeModel(provider, id) });
     const om = new SessionOM(session.getSessionId(), config());
@@ -71,6 +74,7 @@ describe("candidate main-model threshold calibration", () => {
   ])("activates %s before unchanged Sol at the same o200k count", async (id, threshold, blockAfter) => {
     for (const provider of ["anthropic", "openai-codex"]) {
       const session = newSession();
+      enableOM(session);
       const registry = fakeRegistry();
       const host = makeHost(session, registry, {
         model: fakeModel(provider, provider === "anthropic" ? id : "gpt-6.1-sol"),
@@ -102,6 +106,7 @@ describe("candidate main-model threshold calibration", () => {
 
   it("recomputes status on model switches without changing cached message counts", async () => {
     const session = newSession();
+    enableOM(session);
     const registry = fakeRegistry();
     const host = makeHost(session, registry);
     const om = new SessionOM(session.getSessionId(), config());
@@ -130,6 +135,7 @@ describe("candidate main-model threshold calibration", () => {
 
   it("activates buffered work when switching from Sol to a calibrated model", async () => {
     const session = newSession();
+    enableOM(session);
     const host = makeHost(session, fakeRegistry());
     const om = new SessionOM(session.getSessionId(), config());
     append(session, user("fix the auth bug"));
@@ -158,6 +164,7 @@ describe("candidate main-model threshold calibration", () => {
 
   it("blocks synchronously above the calibrated limit", async () => {
     const session = newSession();
+    enableOM(session);
     const host = makeHost(session, fakeRegistry(), {
       model: fakeModel("anthropic", "claude-opus-5-5"),
     });
@@ -179,6 +186,7 @@ describe("candidate main-model threshold calibration", () => {
 
   it("activates the third buffered chunk at the calibrated retention floor", async () => {
     const session = newSession();
+    enableOM(session);
     const host = makeHost(session, fakeRegistry(), {
       model: fakeModel("anthropic", "claude-opus-5-5"),
     });
@@ -214,6 +222,7 @@ describe("candidate main-model threshold calibration", () => {
     const directory = mkdtempSync(join(tmpdir(), "om-calibration-trace-"));
     const tracePath = join(directory, "events.jsonl");
     const session = newSession();
+    enableOM(session);
     const host = makeHost(session, fakeRegistry(), {
       model: fakeModel("anthropic", "claude-opus-5-5"),
     });
