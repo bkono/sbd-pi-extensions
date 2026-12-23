@@ -102,7 +102,7 @@ export interface ChildToolAllowlistInput {
  *     ∪ beadwork inspection allowlist
  *     ∪ extraTools (orchestrated comm hook; not beadwork_*)
  *     − every beadwork_* not in the inspection set
- *     − tools other extensions contributed as parent-only (base set only)
+ *     − tools other extensions contributed as parent-only (from any source)
  *
  * Parent `getAllTools()` is not a coding-tools base: it includes beadwork
  * mutations. Those names may still be passed in so tool-sync can wait for
@@ -117,7 +117,7 @@ export function computeChildActiveTools(input: ChildToolAllowlistInput): string[
 
   const names = new Set<string>();
   for (const name of base) {
-    if (isDeniedChildBeadworkTool(name) || parentOnly.has(name)) continue;
+    if (isDeniedChildBeadworkTool(name)) continue;
     names.add(name);
   }
   for (const tool of BEADWORK_CHILD_INSPECTION_TOOLS) names.add(tool);
@@ -126,7 +126,7 @@ export function computeChildActiveTools(input: ChildToolAllowlistInput): string[
     names.add(tool);
   }
   for (const name of [...names]) {
-    if (isDeniedChildBeadworkTool(name)) names.delete(name);
+    if (isDeniedChildBeadworkTool(name) || parentOnly.has(name)) names.delete(name);
   }
   return [...names];
 }
@@ -985,7 +985,10 @@ export class SubsessionManager {
   ): Promise<void> {
     if (!parentToolNames) return;
 
-    const expected = parentToolNames.filter((name) => !SubsessionManager.BUILTIN_TOOLS.has(name));
+    const parentOnly = contributedParentOnlyTools();
+    const expected = parentToolNames.filter(
+      (name) => !SubsessionManager.BUILTIN_TOOLS.has(name) && !parentOnly.has(name),
+    );
     if (expected.length === 0) return;
 
     const POLL_INTERVAL = 200;

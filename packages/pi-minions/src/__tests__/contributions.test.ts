@@ -13,6 +13,7 @@ import { discoverAgents, installDiscoverAgentsOptions } from "../agents.js";
 import {
   clearContributions,
   connectContributions,
+  contributedParentOnlyTools,
   MINIONS_CONTRIBUTE_EVENT,
   MINIONS_HELLO_EVENT,
   MINIONS_READY_EVENT,
@@ -78,6 +79,51 @@ describe("contribution handshake", () => {
     events.on(MINIONS_READY_EVENT, (api) => late.push(api as MinionsReadyApi));
     events.emit(MINIONS_HELLO_EVENT, undefined);
     expect(late.map((api) => api.liveOrchestrated())).toEqual([3]);
+  });
+
+  it("applies parent-only tools regardless of whether the contributor or minions loads first", () => {
+    const contribute = (events: ReturnType<typeof createEventBus>) => {
+      events.on(MINIONS_READY_EVENT, () => {
+        events.emit(MINIONS_CONTRIBUTE_EVENT, {
+          source: "pi-om-extension",
+          parentOnlyTools: ["om_recall"],
+        });
+      });
+      events.emit(MINIONS_HELLO_EVENT, undefined);
+    };
+    const minions = (events: ReturnType<typeof createEventBus>) =>
+      connectContributions({ events } as Pick<ExtensionAPI, "events">, {
+        liveOrchestrated: () => 0,
+      });
+    const assertParentOnly = () => {
+      expect(contributedParentOnlyTools().has("om_recall")).toBe(true);
+      expect(
+        computeChildActiveTools({
+          parentCodingTools: ["read", "om_recall"],
+          extraTools: ["om_recall", "agent_tool"],
+        }),
+      ).not.toContain("om_recall");
+      expect(
+        computeChildActiveTools({
+          parentCodingTools: ["read", "om_recall"],
+          extraTools: ["om_recall", "agent_tool"],
+        }),
+      ).toContain("agent_tool");
+    };
+
+    const contributorFirst = createEventBus();
+    contribute(contributorFirst);
+    expect(contributedParentOnlyTools().has("om_recall")).toBe(false);
+    minions(contributorFirst);
+    assertParentOnly();
+
+    clearContributions();
+
+    const minionsFirst = createEventBus();
+    minions(minionsFirst);
+    expect(contributedParentOnlyTools().has("om_recall")).toBe(false);
+    contribute(minionsFirst);
+    assertParentOnly();
   });
 
   it("discovers contributed agents above built-ins and below user agents", () => {

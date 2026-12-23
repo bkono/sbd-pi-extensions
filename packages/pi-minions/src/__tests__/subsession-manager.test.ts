@@ -1,11 +1,20 @@
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ModelRegistry } from "@earendil-works/pi-coding-agent";
+import { registerFauxProvider } from "@earendil-works/pi-ai/compat";
+import {
+  type AgentSession,
+  createAgentSession,
+  DefaultResourceLoader,
+  type ModelRegistry,
+  SessionManager,
+  SettingsManager,
+} from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { clearContributions, setContribution } from "../contributions.js";
 import { logger } from "../logger.js";
 import { SEND_MINION_MESSAGE_TOOL } from "../orchestration/comm.js";
-import { SubsessionManager } from "../subsessions/manager.js";
+import { SubsessionManager, shouldLoadExtensionInMinion } from "../subsessions/manager.js";
 import { getMinionsDir } from "../subsessions/paths.js";
 import type {
   ChildSession,
@@ -244,6 +253,7 @@ describe("SubsessionManager start/wait lifecycle", () => {
 
   afterEach(() => {
     logs.length = 0;
+    clearContributions();
     vi.restoreAllMocks();
   });
 
@@ -763,6 +773,55 @@ describe("SubsessionManager start/wait lifecycle", () => {
     expect(logs.some((entry) => entry.msg === "async-tools-timeout")).toBe(false);
   });
 
+  it("skips contributed parent-only tools in tool sync and final allowlist overrides", async () => {
+    setContribution({ source: "pi-om-extension", parentOnlyTools: ["om_recall"] });
+    spyLogger();
+    const cwd = mkdtempSync(join(tmpdir(), "pi-minions-om-sync-"));
+    const session = new FakeChildSession(["read", "bash", "om_recall", "agent_tool"]);
+    const manager = createManager(session, cwd);
+    const polls = vi.spyOn(session, "getAllTools");
+
+    await manager.startChild({
+      ...startOptions("child-om-sync", cwd),
+      config: { ...agentConfig, tools: ["read", "om_recall", "agent_tool"] },
+      parentToolNames: ["read", "bash", "spawn", "halt", "om_recall"],
+      extraTools: ["om_recall", "agent_tool"],
+      toolSyncEnabled: true,
+      toolSyncMaxWait: 500,
+    });
+
+    expect(polls).not.toHaveBeenCalled();
+    expect(logs.some((entry) => entry.msg === "async-tools-timeout")).toBe(false);
+    expect(session.getActiveToolNames()).toEqual(expect.arrayContaining(["read", "agent_tool"]));
+    expect(session.getActiveToolNames()).not.toContain("om_recall");
+  });
+
+  it("discovers a delayed unrelated tool while never waiting for parent-only recall", async () => {
+    setContribution({ source: "pi-om-extension", parentOnlyTools: ["om_recall"] });
+    spyLogger();
+    const cwd = mkdtempSync(join(tmpdir(), "pi-minions-delayed-tool-"));
+    const session = new FakeChildSession(["read", "bash"]);
+    const manager = createManager(session, cwd);
+    const polls = vi.spyOn(session, "getAllTools");
+    const registerDelayed = setTimeout(() => session.registerTool("delayed_tool"), 100);
+
+    try {
+      await manager.startChild({
+        ...startOptions("child-delayed-tool", cwd),
+        parentToolNames: ["read", "bash", "spawn", "halt", "om_recall", "delayed_tool"],
+        toolSyncEnabled: true,
+        toolSyncMaxWait: 2_000,
+      });
+    } finally {
+      clearTimeout(registerDelayed);
+    }
+
+    expect(polls.mock.calls.length).toBeGreaterThanOrEqual(1);
+    expect(logs.some((entry) => entry.msg === "async-tools-timeout")).toBe(false);
+    expect(session.getActiveToolNames()).toContain("delayed_tool");
+    expect(session.getActiveToolNames()).not.toContain("om_recall");
+  });
+
   it("applies trailing turn_end and usage before committing idle", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "pi-minions-trail-turn-"));
     const session = new TrailingEventSession();
@@ -1128,4 +1187,273 @@ describe("single terminal latch with inbound mail", () => {
     expect(session.followUps).toEqual(["peer hello"]);
     await expect(mail).resolves.toBeUndefined();
   });
+});
+
+function writeSyntheticChildExtensions(agentDir: string, marker: string, api: string): void {
+  mkdirSync(join(agentDir, "extensions"), { recursive: true });
+  writeFileSync(
+    join(agentDir, "models.json"),
+    JSON.stringify({
+      providers: {
+        faux: {
+          name: "Faux",
+          api,
+          baseUrl: "http://localhost",
+          apiKey: "test",
+          models: [{ id: "faux-model", contextWindow: 500_000, maxTokens: 1_000 }],
+        },
+      },
+    }),
+  );
+  writeFileSync(
+    join(agentDir, "settings.json"),
+    JSON.stringify({ compaction: { keepRecentTokens: 1, reserveTokens: 100 } }),
+  );
+  const markerLiteral = JSON.stringify(marker);
+  writeFileSync(
+    join(agentDir, "extensions", "pi-om-extension.ts"),
+    [
+      'import { appendFileSync } from "node:fs";',
+      `const record = (event: string) => appendFileSync(${markerLiteral}, event + "\\n");`,
+      "export default function (pi) {",
+      "  pi.registerTool({",
+      '    name: "om_recall",',
+      '    description: "Parent-only recall probe",',
+      '    parameters: { type: "object", properties: {} },',
+      '    execute: async () => ({ content: [{ type: "text", text: "recall" }] }),',
+      "  });",
+      '  pi.registerCommand("om:toggle", { description: "Toggle probe", handler: async () => {} });',
+      '  pi.on("session_start", () => record("om:session_start"));',
+      '  pi.on("context", () => record("om:context"));',
+      '  pi.on("session_before_compact", () => { record("om:session_before_compact"); return { cancel: true }; });',
+      "}",
+    ].join("\n"),
+  );
+  writeFileSync(
+    join(agentDir, "extensions", "probe-extension.ts"),
+    [
+      'import { appendFileSync } from "node:fs";',
+      `const record = (event: string) => appendFileSync(${markerLiteral}, event + "\\n");`,
+      "export default function (pi) {",
+      "  pi.registerTool({",
+      '    name: "probe_tool",',
+      '    description: "Child probe tool",',
+      '    parameters: { type: "object", properties: {} },',
+      '    execute: async () => ({ content: [{ type: "text", text: "probe" }] }),',
+      "  });",
+      '  pi.on("session_start", () => record("probe:session_start"));',
+      '  pi.on("context", () => record("probe:context"));',
+      '  pi.on("session_before_compact", () => { record("probe:session_before_compact"); });',
+      "}",
+    ].join("\n"),
+  );
+}
+
+function syntheticModel(faux: ReturnType<typeof registerFauxProvider>) {
+  return { ...faux.getModel(), id: "faux-model", baseUrl: "http://localhost" };
+}
+
+function restoreEnv(key: string, value: string | undefined): void {
+  if (value === undefined) delete process.env[key];
+  else process.env[key] = value;
+}
+
+async function waitUntil(check: () => boolean, message: string, timeoutMs = 5_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!check()) {
+    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${message}`);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
+describe("isolated real child sessions", () => {
+  afterEach(() => {
+    clearContributions();
+    vi.restoreAllMocks();
+  });
+
+  for (const launchPath of ["spawn", "orchestrate"] as const) {
+    it(`excludes packaged OM hooks and parent-only tools on ${launchPath}`, async () => {
+      const previous = {
+        HOME: process.env.HOME,
+        PI_CODING_AGENT_DIR: process.env.PI_CODING_AGENT_DIR,
+        PI_OFFLINE: process.env.PI_OFFLINE,
+      };
+      const root = mkdtempSync(join(tmpdir(), `child-runtime-${launchPath}-`));
+      const home = join(root, "home");
+      const cwd = join(root, "cwd");
+      const agentDir = join(root, "agent");
+      const marker = join(root, "hooks.log");
+      const api = `faux-om-child-${launchPath}-${Date.now()}`;
+      mkdirSync(home, { recursive: true });
+      mkdirSync(cwd, { recursive: true });
+      process.env.HOME = home;
+      process.env.PI_CODING_AGENT_DIR = agentDir;
+      process.env.PI_OFFLINE = "1";
+      writeSyntheticChildExtensions(agentDir, marker, api);
+      const faux = registerFauxProvider({
+        api,
+        models: [{ id: "faux-model", contextWindow: 500_000, maxTokens: 1_000 }],
+      });
+      const readMarker = () => (existsSync(marker) ? readFileSync(marker, "utf-8") : "");
+      let releaseResponse: (() => void) | undefined;
+      const responseGate = new Promise<void>((resolve) => {
+        releaseResponse = resolve;
+      });
+      faux.setResponses([
+        async () => {
+          await responseGate;
+          return {
+            role: "assistant",
+            content: [{ type: "text", text: "child finished" }],
+            stopReason: "stop",
+            timestamp: Date.now(),
+          } as never;
+        },
+      ]);
+      const manager = new SubsessionManager(cwd, join(cwd, "parent.jsonl"));
+      setContribution({ source: "pi-om-extension", parentOnlyTools: ["om_recall"] });
+      const info = vi.spyOn(logger, "info");
+      try {
+        const started = Date.now();
+        const handle = await manager.startChild({
+          ...startOptions(`child-real-${launchPath}`, cwd),
+          config:
+            launchPath === "orchestrate"
+              ? { ...agentConfig, tools: ["read", "bash", "om_recall", "probe_tool"] }
+              : agentConfig,
+          kind: launchPath === "orchestrate" ? "orchestrated" : undefined,
+          parentModel: syntheticModel(faux),
+          parentToolNames: ["read", "bash", "spawn", "halt", "om_recall", "probe_tool"],
+          extraTools:
+            launchPath === "orchestrate"
+              ? ["om_recall", "probe_tool", "list_minion_peers", "send_minion_peer"]
+              : ["om_recall", "probe_tool"],
+          toolSyncEnabled: true,
+          toolSyncMaxWait: 1_200,
+        });
+        expect(Date.now() - started).toBeLessThan(5_000);
+        await waitUntil(() => readMarker().includes("probe:context"), "the child context hook");
+
+        expect(
+          info.mock.calls.some(
+            ([scope, message]) => scope === "subsession" && message === "async-tools-timeout",
+          ),
+        ).toBe(false);
+        const session = manager.getSession(`child-real-${launchPath}`);
+        expect(session).toBeDefined();
+        expect(session?.getAllTools().map((tool) => tool.name)).toContain("probe_tool");
+        expect(session?.getAllTools().map((tool) => tool.name)).not.toContain("om_recall");
+        expect(session?.getActiveToolNames()).toContain("probe_tool");
+        expect(session?.getActiveToolNames()).not.toContain("om_recall");
+
+        const hooks = readMarker();
+        expect(hooks).toContain("probe:session_start");
+        expect(hooks).toContain("probe:context");
+        expect(hooks).not.toContain("om:");
+
+        releaseResponse?.();
+        await expect(handle.wait()).resolves.toMatchObject({ class: "settled", exitCode: 0 });
+        expect(readMarker()).not.toContain("om:");
+      } finally {
+        releaseResponse?.();
+        await manager.disposeAll().catch(() => {});
+        faux.unregister();
+        restoreEnv("HOME", previous.HOME);
+        restoreEnv("PI_CODING_AGENT_DIR", previous.PI_CODING_AGENT_DIR);
+        restoreEnv("PI_OFFLINE", previous.PI_OFFLINE);
+        rmSync(root, { recursive: true, force: true });
+      }
+    }, 20_000);
+  }
+
+  it("keeps Pi native compaction with the packaged OM extension excluded", async () => {
+    const previous = {
+      HOME: process.env.HOME,
+      PI_CODING_AGENT_DIR: process.env.PI_CODING_AGENT_DIR,
+      PI_OFFLINE: process.env.PI_OFFLINE,
+    };
+    const root = mkdtempSync(join(tmpdir(), "child-native-compact-"));
+    const home = join(root, "home");
+    const cwd = join(root, "cwd");
+    const agentDir = join(root, "agent");
+    const marker = join(root, "hooks.log");
+    const api = `faux-native-compact-${Date.now()}`;
+    mkdirSync(home, { recursive: true });
+    mkdirSync(cwd, { recursive: true });
+    process.env.HOME = home;
+    process.env.PI_CODING_AGENT_DIR = agentDir;
+    process.env.PI_OFFLINE = "1";
+    writeSyntheticChildExtensions(agentDir, marker, api);
+    const faux = registerFauxProvider({
+      api,
+      models: [{ id: "faux-model", contextWindow: 500_000, maxTokens: 1_000 }],
+    });
+    const reply = (text: string) => () =>
+      ({
+        role: "assistant",
+        content: [{ type: "text", text }],
+        stopReason: "stop",
+        timestamp: Date.now(),
+      }) as never;
+    faux.setResponses([reply("first child turn"), reply("NATIVE-COMPACT-SUMMARY")]);
+    let session: AgentSession | undefined;
+    try {
+      const settings = SettingsManager.create(cwd, agentDir);
+      const loader = new DefaultResourceLoader({
+        cwd,
+        agentDir,
+        settingsManager: settings,
+        noSkills: true,
+        noPromptTemplates: true,
+        noThemes: true,
+        extensionsOverride: (base) => ({
+          ...base,
+          extensions: base.extensions.filter((extension) =>
+            shouldLoadExtensionInMinion(extension.resolvedPath),
+          ),
+        }),
+      });
+      await loader.reload();
+      const created = await createAgentSession({
+        cwd,
+        agentDir,
+        model: syntheticModel(faux) as never,
+        sessionManager: SessionManager.create(cwd, join(root, "sessions")),
+        settingsManager: settings,
+        resourceLoader: loader,
+      });
+      session = created.session;
+      await session.bindExtensions({});
+
+      expect(readFileSync(marker, "utf-8")).toContain("probe:session_start");
+      expect(readFileSync(marker, "utf-8")).not.toContain("om:");
+      expect(session.getAllTools().map((tool) => tool.name)).toContain("probe_tool");
+      expect(session.getAllTools().map((tool) => tool.name)).not.toContain("om_recall");
+
+      await session.prompt("hello child");
+      const hooksBeforeCompact = readFileSync(marker, "utf-8");
+      expect(hooksBeforeCompact).toContain("probe:context");
+      expect(hooksBeforeCompact).not.toContain("om:");
+
+      const compaction = await session.compact();
+      expect(compaction.summary).toContain("NATIVE-COMPACT-SUMMARY");
+      const hooksAfterCompact = readFileSync(marker, "utf-8");
+      expect(hooksAfterCompact).toContain("probe:session_before_compact");
+      expect(hooksAfterCompact).not.toContain("om:session_before_compact");
+      const compactionEntry = session.sessionManager
+        .getBranch()
+        .filter((entry) => entry.type === "compaction")
+        .at(-1) as { fromHook?: boolean } | undefined;
+      expect(compactionEntry).toBeDefined();
+      expect(compactionEntry?.fromHook ?? false).toBe(false);
+    } finally {
+      session?.dispose();
+      faux.unregister();
+      restoreEnv("HOME", previous.HOME);
+      restoreEnv("PI_CODING_AGENT_DIR", previous.PI_CODING_AGENT_DIR);
+      restoreEnv("PI_OFFLINE", previous.PI_OFFLINE);
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 20_000);
 });
