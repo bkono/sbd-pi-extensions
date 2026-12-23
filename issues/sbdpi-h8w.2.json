@@ -10,9 +10,15 @@
   "id": "sbdpi-h8w.2",
   "labels": [],
   "parent": "sbdpi-h8w",
+  "comments": [
+    {
+      "text": "om2-worker-2 on om2/task-2 at /tmp/opencode/om2.S0sOFL/w2 base/head 07907d8. Next implement predicate and run focused + root gates; evidence /tmp/opencode/om2.S0sOFL/log2.",
+      "timestamp": "2026-12-23T23:04:59Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Exclude OM before Minion startup and skip waits for parent tools",
   "type": "task",
-  "updated_at": "2026-12-23T23:04:58Z"
+  "updated_at": "2026-12-23T23:04:59Z"
 }
