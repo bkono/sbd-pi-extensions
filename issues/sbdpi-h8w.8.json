@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "opencode",
   "blocked_by": [
     "sbdpi-h8w.1",
     "sbdpi-h8w.3"
@@ -13,8 +13,8 @@
   "labels": [],
   "parent": "sbdpi-h8w",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "Return original evidence first and page om_recall by source part",
   "type": "task",
-  "updated_at": "2026-12-23T22:47:29Z"
+  "updated_at": "2026-12-23T23:50:30Z"
 }
