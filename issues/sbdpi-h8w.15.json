@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-23T22:44:51Z",
+  "description": "Connect the real Minions contribution to the existing parent control, provenance resolver and recall renderer. Only an enabled dispatching parent may grant explicit visible group references per task. Freeze allowed rendered parts and exact source IDs, filtering before search, neighbors and paging. Exclude hidden/redacted content, reasoning, recall calls and results including echoes. Never query a later live branch, expose arbitrary paths, or trust ambiguous reflection. Revoke on end, switch, branch change, pause or disable; recheck before returning in-flight results. Synthetic proof only. Keep real sharing disabled pending explicit access approval. Scope is the recall API, not filesystem confinement.\n\nOwn packages/pi-om-extension/src/ (minions.ts, parent-recall.ts, dedicated grant fixtures and grant integration test; consume existing lifecycle binding, no private cross-package imports, __tests__/parent-grants.test.ts).\nRequires sbdpi-h8w.8, sbdpi-h8w.10, sbdpi-h8w.11, sbdpi-h8w.12. OM-2 · Read `git show beadwork:attachments/sbdpi-h8w/pi-om-punch-list.md` including Delivery contract and Left out on purpose. One scope, no compatibility. Synthetic data and isolated homes only unless separately approved.\n\n## Predicate\nA granted child can read a scoped correction and provenance. Siblings, other parents and later turns stay inaccessible. No unauthorized bytes cross search, context, range, pagination or revocation. OM never runs in the child.\n\n## Evidence\nRun `npm run test -w @solvedbydev/pi-om-extension -- parent-grants.test.ts`. Load both packages in either order. Dispatch single and batch spawn and orchestrate with granted/ungranted same-agent siblings. After reflection and restart test exact groups around a gap, forged and ambiguous IDs, unrelated ranges, echo results, hidden content, reasoning, redactions and post-dispatch edits. Hold a page open across each revocation and re-enable. Expect denial including after re-enable, zero child OM calls, native compaction and no mutation. Use synthetic sessions only.",
+  "id": "sbdpi-h8w.15",
+  "labels": [],
+  "parent": "sbdpi-h8w",
+  "priority": 1,
+  "status": "open",
+  "title": "Serve revocable parent_recall from an exact dispatch snapshot",
+  "type": "task",
+  "updated_at": "2026-12-23T22:44:51Z"
+}
