@@ -7,14 +7,16 @@
     "sbdpi-f51.7",
     "sbdpi-f51.7.3"
   ],
+  "closed_at": "2026-12-23T22:44:55Z",
+  "close_reason": "Superseded by sbdpi-h8w.7. OM-2 removes the hints and tests correction authority instead. No hint lifecycle work implemented.",
   "created": "2026-04-17T01:27:58Z",
   "description": "Backlog anchor: `packages/pi-om-extension/docs/mastra-parity-backlog.md` → **Tier 2 / section 11. Better current-task / suggested-response lifecycle management**.\n\nGoal: refine task-state representation so primary goal, secondary pending items, waiting-for-user state, and assistant next-action guidance are distinct instead of blended together.\n\nRelevant code paths:\n- `packages/pi-om-extension/src/types.ts`\n- `packages/pi-om-extension/src/state.ts`\n- `packages/pi-om-extension/src/engine.ts`\n- `packages/pi-om-extension/src/prompts.ts`\n- `packages/pi-om-extension/src/format.ts`\n\nWorker notes:\n- keep the representation small enough for prompt injection\n- preserve the single-session model; this is not project-memory/task-tracker work\n- make sure completed secondary tasks can remain visible without polluting the active block",
   "id": "sbdpi-f51.7.2",
   "labels": [],
   "parent": "sbdpi-f51.7",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "Separate primary goal, secondary pending items, waiting state, and next-action guidance in OM state",
   "type": "task",
-  "updated_at": "2026-04-17T01:44:42Z"
+  "updated_at": "2026-12-23T22:44:55Z"
 }
