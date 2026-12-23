@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-23T22:40:51Z",
+  "description": "OM-2. One delivery covering the full attached pi-om-punch-list.md (SHA256 fd00e43637b1eb621859b9602b3e70d70e7a4004e1a8cb162744121b6842e451). No rollout phases or backward compatibility. Use actual parent membership for dispatch, including sbdpi-qhi.8. Dependencies represent required behavior or shared writes. Separate worktrees, homes, fixtures, session data and caches. Lead owns the tracker, joins candidate revisions and arranges fresh review and independent verification. No actual data access, spending, credentials or live settings changes authorized. Keep outstanding measurement proof open.",
+  "id": "sbdpi-h8w",
+  "labels": [],
+  "priority": 1,
+  "status": "open",
+  "title": "Pi OM: explicit parent sessions, safe publication and scoped Minion recall across the SBD workflow",
+  "type": "epic",
+  "updated_at": "2026-12-23T22:40:51Z"
+}
