@@ -12,14 +12,16 @@
     "sbdpi-f51.7",
     "sbdpi-f51.7.2"
   ],
+  "closed_at": "2026-12-23T22:44:55Z",
+  "close_reason": "Superseded by sbdpi-h8w.7. OM-2 removes the hints and tests correction authority instead. No hint lifecycle work implemented.",
   "created": "2026-04-17T01:27:55Z",
   "description": "Backlog anchor: `packages/pi-om-extension/docs/mastra-parity-backlog.md` → **Tier 2 / section 11. Better current-task / suggested-response lifecycle management**.\n\nGoal: define the replace / merge / preserve / clear rules for `currentTask` and `suggestedResponse` now that Tier 1 work has made completion, timing, specificity, and layout more trustworthy.\n\nRelevant code paths:\n- `packages/pi-om-extension/src/types.ts`\n- `packages/pi-om-extension/src/engine.ts`\n- `packages/pi-om-extension/src/prompts.ts`\n- `packages/pi-om-extension/src/agents.ts`\n- `packages/pi-om-extension/src/format.ts`\n\nWorker notes:\n- make the rules explicit in code/tests, not just implied by prompt wording\n- account for completed work, supersession, and waiting-for-user transitions\n- keep the public injected layout coherent with the semantics",
   "id": "sbdpi-f51.7.1",
   "labels": [],
   "parent": "sbdpi-f51.7",
   "priority": 2,
-  "status": "open",
+  "status": "closed",
   "title": "Define replace, merge, and clear semantics for currentTask and suggestedResponse",
   "type": "task",
-  "updated_at": "2026-04-18T06:39:08Z"
+  "updated_at": "2026-12-23T22:44:55Z"
 }
