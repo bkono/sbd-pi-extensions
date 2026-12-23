@@ -4,6 +4,7 @@
   "blocks": [
     "sbdpi-h8w.9"
   ],
+  "closed_at": "2026-12-23T23:19:14Z",
   "created": "2026-12-23T22:43:14Z",
   "description": "Change configurePiSettings to select packages/pi-minions/index.ts and packages/pi-om-extension/index.ts once from the same bundle. Validate source selection before mutating settings, including explicit, remembered and discovered standalone Minions. For local bundles verify that both selected entry files exist and are readable before saving anything. Preserve unrelated settings and restore behavior. Use temporary destinations only. Record workflow SHA for the loaded-host check.\n\nOwn separate bkono/sbd-workflow worktree from origin/main e671ac0 or current successor, scripts/install/{install.mjs,portable.test.ts}, docs/install.md and installer fixtures.\nIndependent start. OM-2 · Read `git show beadwork:attachments/sbdpi-h8w/pi-om-punch-list.md` including Delivery contract and Left out on purpose. One scope, no compatibility. Synthetic data and isolated homes only unless separately approved.\n\n## Predicate\nClean install and reinstall select one copy of each extension without enabling OM. Unsupported standalone sources and incomplete local bundles fail clearly and leave settings intact.\n\n## Evidence\nRun `pnpm test -- scripts/install/portable.test.ts` in the workflow. In temporary homes install twice from a bundle, exercise the installed update command as well as bootstrap, compare selected paths and unrelated settings, restore, then exercise explicit, saved and discovered standalone sources. Also try a local checkout named @solvedbydev/pi-extensions with Minions present but packages/pi-om-extension/index.ts missing. Repeat with the other entry missing. Assert actionable failures identifying the missing entry and byte-identical settings and saved installer state or absent files on rejection. Actual candidate discovery belongs to the host check.",
   "id": "sbdpi-h8w.4",
@@ -24,8 +25,8 @@
     }
   ],
   "priority": 1,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Install bundled OM and Minions together in sbd-workflow",
   "type": "task",
-  "updated_at": "2026-12-23T23:19:13Z"
+  "updated_at": "2026-12-23T23:19:14Z"
 }
