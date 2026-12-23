@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-23T22:43:20Z",
+  "description": "Own the cross-package contribution contract through both actual dispatch paths. Carry explicit selected group references per single or batch task, including named and ephemeral workers. Bind a contributor factory to dispatching parent context and child lifetime. Inject only its task-local parent_recall custom tool. No session/path selector, global agent grant or inherited om_recall. Fail closed without a contributor. Document the callback and disposal contract for the OM owner.\n\nOwn packages/pi-minions/src/{contributions,index,types,tools/spawn,spawn/runner,tools/orchestrate,subsessions/manager}.ts, related task schema/lifecycle modules and __tests__/dispatch-recall.test.ts.\nRequires sbdpi-h8w.2. OM-2 · Read `git show beadwork:attachments/sbdpi-h8w/pi-om-punch-list.md` including Delivery contract and Left out on purpose. One scope, no compatibility. Synthetic data and isolated homes only unless separately approved.\n\n## Predicate\nOnly a granted task receives its own capability. Concurrent same-agent siblings, retries and later tasks cannot reuse it. Terminal paths dispose exactly that task’s grant.\n\n## Evidence\nRun `npm run test -w @solvedbydev/pi-minions -- dispatch-recall.test.ts`. Drive spawn single/batch and orchestrate with a recording synthetic contributor. Inspect child custom tools and final lists for granted and ungranted siblings. Verify dispatch binding, absent contributor, bad input, failed launch, halt, normal completion, parent replacement and cleanup during a pending call. No live data.",
+  "id": "sbdpi-h8w.10",
+  "labels": [],
+  "parent": "sbdpi-h8w",
+  "priority": 1,
+  "status": "open",
+  "title": "Bind optional group references to individual Minion dispatches",
+  "type": "task",
+  "updated_at": "2026-12-23T22:43:20Z"
+}
