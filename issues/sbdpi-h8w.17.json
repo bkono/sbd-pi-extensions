@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "sbdpi-h8w.16"
+  ],
   "blocks": [],
   "created": "2026-12-23T22:44:52Z",
   "description": "Render the effective policy and mode, live coverage, wake reason, pending vs unbuffered, retained/evicted skills, window reserve, visible estimate, remaining headroom, waits and publication reason from the same request decision. Correlate actual provider input and cache reads/writes when available. Document control, pause, model preference, opt-in, native fallback, skill reload and measurement limits. Later third-party mutations, forced post-hook prompts and transport rewrites are outside context_with_system estimates.\n\nOwn packages/pi-om-extension/src/ (ui.ts, index.ts, runtime.ts, __tests__/activation-ui.test.ts, package README.md and current behavior notes in docs/mastra-om-v2-port.md, __tests__/decision-trace.test.ts).\nRequires sbdpi-h8w.16. OM-2 · Read `git show beadwork:attachments/sbdpi-h8w/pi-om-punch-list.md` including Delivery contract and Left out on purpose. One scope, no compatibility. Synthetic data and isolated homes only unless separately approved.\n\n## Predicate\nAn operator can distinguish deferred, pressure, low headroom, wait, backoff, disabled and unavailable cases, and compare estimates with reported usage without exposing source text or treating missing counts as zero.\n\n## Evidence\nRun `npm run test -w @solvedbydev/pi-om-extension -- decision-trace.test.ts`. Use synthetic usage with known cache splits, then absent usage, a restored patch, low headroom twice, changed model, failed observer and skill eviction. Compare /om, trace rows and captured requests by turn. Expect matching policy, counts and reasons, no secrets or state mutation from status. Record the trace schema for the grader.",
