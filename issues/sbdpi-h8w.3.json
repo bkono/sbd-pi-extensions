@@ -22,11 +22,15 @@
     {
       "text": "Tree 18faedf8 passed 2392 tests, lint and typecheck. Review confirmed visibility and clipping fixes but found text-only spawn failure misattribution for nested and HALTED errors. Fix before consumption.",
       "timestamp": "2026-12-23T23:40:50Z"
+    },
+    {
+      "text": "Accepted 5774134fe2b81aa6865263fc83ee07290d84803f. Reviewed final delta against spawn.ts producer, outer envelope and stopped batch regressions. Gates match tree 4cdaddb7, 2394 tests, lint and typecheck green in /tmp/opencode/om2.S0sOFL/log3/final. Consumers .7/.8 must supply stable entry IDs and message indices.",
+      "timestamp": "2026-12-23T23:46:19Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Render attributed evidence and bounded Pi delegation briefs",
   "type": "task",
-  "updated_at": "2026-12-23T23:40:50Z"
+  "updated_at": "2026-12-23T23:46:19Z"
 }
