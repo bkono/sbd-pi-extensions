@@ -18,6 +18,12 @@
   "id": "sbdpi-f51.8.1",
   "labels": [],
   "parent": "sbdpi-f51.8",
+  "comments": [
+    {
+      "text": "Hold for separate re-evaluation of the superseded f51 backlog. Closing the obsolete hint prerequisite under sbdpi-h8w does not approve gap markers or make this task eligible for the OM-2 swarm. Original scope and downstream dependencies preserved.",
+      "timestamp": "2026-12-23T22:44:55Z"
+    }
+  ],
   "priority": 2,
   "status": "deferred",
   "title": "Detect and render long inactivity gaps and resumed-work markers",
