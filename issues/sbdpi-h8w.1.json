@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "om2-worker-1",
   "blocked_by": [],
   "blocks": [
     "sbdpi-h8w.7",
@@ -12,8 +12,8 @@
   "labels": [],
   "parent": "sbdpi-h8w",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "Select and pause one parent session with /om:toggle",
   "type": "task",
-  "updated_at": "2026-12-23T22:47:28Z"
+  "updated_at": "2026-12-23T23:04:58Z"
 }
