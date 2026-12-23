@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "sbdpi-h8w.7"
+  ],
   "blocks": [],
   "created": "2026-11-11T19:21:00Z",
   "description": "Finish the original R1a/R1b/R1c/R2 cases. Give status, scheduling, activation and compaction one branch-relative live coverage and order calculation. Preserve exact IDs for checkpoint recovery. Keep the protected request, incomplete pairs and unread results visible.\n\nOwn packages/pi-om-extension/src/ (engine.ts, runtime.ts, state.ts, ui.ts, __tests__/{regressions,activation-ui}.test.ts, __tests__/live-coverage.test.ts).\nRequires sbdpi-h8w.7. OM-2 · Read `git show beadwork:attachments/sbdpi-h8w/pi-om-punch-list.md` including Delivery contract and Left out on purpose. One scope, no compatibility. Synthetic data and isolated homes only unless separately approved.\n\n## Predicate\nAn older stale remainder is re-observed before later publication. Restoring an omitted entry cannot revive duplicate coverage. /om counts live chunks only. An unchanged keep boundary yields no second OM summary.\n\n## Evidence\nRun `npm run test -w @solvedbydev/pi-om-extension -- live-coverage.test.ts`. Buffer two chunks, omit an entry from the older one, re-observe its remainder, restore the old entry with a non-null context_edit and activate. Compare chronology, unique IDs and /om live count after every step and after restart. Compact twice without progress, expect undefined on repeat, then advance and compact successfully.",
@@ -17,5 +19,5 @@
   "status": "open",
   "title": "Use live ordered chunk coverage and decline compaction without progress",
   "type": "task",
-  "updated_at": "2026-12-23T22:43:20Z"
+  "updated_at": "2026-12-23T22:43:21Z"
 }
