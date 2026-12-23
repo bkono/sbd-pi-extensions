@@ -10,11 +10,15 @@
     {
       "text": "Bryan authorized implementation and verification, including running live test sessions with agent-owned parent data. Use isolated test homes and synthetic scenarios; no need to request permission for these runs. No merge, deployment or use of personal history. Lead session ses_d5adc6818ffef808bufDo6CSwM; evidence under /tmp/opencode/om2.S0sOFL.",
       "timestamp": "2026-12-23T23:04:58Z"
+    },
+    {
+      "text": "Integration branch feat/pi-om2 at 07907d8 in /tmp/opencode/om2.S0sOFL/pi with private dependencies. Workflow feat/pi-om2 c095166 draft PR 20. Pi gates require sbdpi-xct fix on separate branch fix/hashline-queue-permission at /tmp/opencode/om2.S0sOFL/queue.",
+      "timestamp": "2026-12-23T23:25:39Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "Pi OM: explicit parent sessions, safe publication and scoped Minion recall across the SBD workflow",
   "type": "epic",
-  "updated_at": "2026-12-23T23:04:58Z"
+  "updated_at": "2026-12-23T23:25:39Z"
 }
