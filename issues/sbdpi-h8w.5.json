@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-23T22:43:14Z",
+  "description": "Implement #11/#16 as a branch-to-retained-content function using actual Pi entries, discovered skill paths, projected raw IDs and a supplied o200k budget. Recognize successful complete reads and /skill:name expansions with arguments separate. Preserve source authority and verbatim text. Count newest loads including visible raw loads. Report retained sources, named evictions and reload guidance only where missing. Runtime wiring has a separate owner.\n\nOwn packages/pi-om-extension/src/ (skills.ts and private skill fixtures, __tests__/skill-retention.test.ts).\nIndependent start. OM-2 · Read `git show beadwork:attachments/sbdpi-h8w/pi-om-punch-list.md` including Delivery contract and Left out on purpose. One scope, no compatibility. Synthetic data and isolated homes only unless separately approved.\n\n## Predicate\nThe selected branch yields at most one retained copy of the latest omitted load per skill, never arbitrary trusted file text, with no second store or reread from disk.\n\n## Evidence\nRun `npm run test -w @solvedbydev/pi-om-extension -- skill-retention.test.ts`. Capture native reads and skill expansion in a temporary SessionManager. Replay after a changed reread, load in raw tail, eviction, reload, rewind and fork at 24k and zero. Exclude failures, partial reads and unrelated SKILL.md with the same name. Compare selected bytes, authority, names and token totals to original entries.",
+  "id": "sbdpi-h8w.5",
+  "labels": [],
+  "parent": "sbdpi-h8w",
+  "priority": 1,
+  "status": "open",
+  "title": "Reconstruct retained skill instructions from branch evidence",
+  "type": "task",
+  "updated_at": "2026-12-23T22:43:14Z"
+}
