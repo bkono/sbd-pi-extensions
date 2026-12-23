@@ -12,9 +12,15 @@
   "id": "sbdpi-h8w.13",
   "labels": [],
   "parent": "sbdpi-h8w",
+  "comments": [
+    {
+      "text": "Integration requirement from .5 review: projected source IDs with replacement messages are NOT raw skill loads. Check original unreplaced visibility, including context_edit summary retaining source ID. Prove at publication.",
+      "timestamp": "2026-12-23T23:20:32Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "Retain loaded skills at actual memory publication boundaries",
   "type": "task",
-  "updated_at": "2026-12-23T22:44:51Z"
+  "updated_at": "2026-12-23T23:20:32Z"
 }
