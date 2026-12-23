@@ -9,6 +9,12 @@
   "id": "sbdpi-h8w.5",
   "labels": [],
   "parent": "sbdpi-h8w",
+  "comments": [
+    {
+      "text": "om2-worker-5 on om2/task-5 at /tmp/opencode/om2.S0sOFL/w5 base/head 07907d8. Next implement predicate and run focused + root gates; evidence /tmp/opencode/om2.S0sOFL/log5.",
+      "timestamp": "2026-12-23T23:05:00Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Reconstruct retained skill instructions from branch evidence",
