@@ -3,12 +3,12 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-23T22:40:51Z",
-  "description": "OM-2. One delivery covering the full attached pi-om-punch-list.md (SHA256 fd00e43637b1eb621859b9602b3e70d70e7a4004e1a8cb162744121b6842e451). No rollout phases or backward compatibility. Use actual parent membership for dispatch, including sbdpi-qhi.8. Dependencies represent required behavior or shared writes. Separate worktrees, homes, fixtures, session data and caches. Lead owns the tracker, joins candidate revisions and arranges fresh review and independent verification. No actual data access, spending, credentials or live settings changes authorized. Keep outstanding measurement proof open.",
+  "description": "OM-2 is one delivery. Read `git show beadwork:attachments/sbdpi-h8w/pi-om-punch-list.md` (SHA256 fd00e43637b1eb621859b9602b3e70d70e7a4004e1a8cb162744121b6842e451). Target current Pi and the companion installer together. No rollout phases, compatibility layer or migration.\n\n## Dispatch\nAfter separate swarm authorization, intersect `bw ready --json` with open tasks whose parent is sbdpi-h8w. Include sbdpi-qhi.8 despite its older ID. Start from Pi 07907d8 and workflow origin/main e671ac0 or reviewed successors. The workflow tasks .4 and .9 run in an independent sbd-workflow worktree. Use .1 + .2 + .4 for the earliest installed check .9. All tasks feed the final verdict .20.\n\nThe lead owns Beadwork, merges prerequisites into each worker base and records both candidate SHAs. Use separate worktrees, dependencies, temporary homes, sessions, caches, eval outputs and fixtures. Keep generated artifacts private. Only touch named files. Coordinate with the lead before widening ownership. Run repository gates in each affected repo. Preserve actual provider inputs only from synthetic scenarios, with secrets removed.\n\n## Decisions and limits\nShared OM runtime writes are ordered through session control, grounding, live coverage, recovery, skill publication, buffering, wake and pressure, then diagnostics. Separate renderer, dispatch and installer work can proceed as their own prerequisites clear. Approval to record this graph does not authorize implementation, spending, credentials, real parent-data access or installed settings changes. Review the access decision before enabling real sharing. Keep missing measurements open.",
   "id": "sbdpi-h8w",
   "labels": [],
   "priority": 1,
   "status": "open",
   "title": "Pi OM: explicit parent sessions, safe publication and scoped Minion recall across the SBD workflow",
   "type": "epic",
-  "updated_at": "2026-12-23T22:40:51Z"
+  "updated_at": "2026-12-23T22:47:30Z"
 }
