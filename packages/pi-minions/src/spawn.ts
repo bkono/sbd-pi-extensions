@@ -82,6 +82,8 @@ export async function runMinionSession(
     customTools?: import("@earendil-works/pi-coding-agent").ToolDefinition[];
     /** Names of `customTools` to keep active past the agent's tool allowlist. */
     extraTools?: string[];
+    /** Task-local grant cleanup bound to this child's lifetime. */
+    onDispose?: () => void | Promise<void>;
     parentToolNames?: string[];
     toolSyncEnabled?: boolean;
     toolSyncMaxWait?: number;
@@ -146,6 +148,7 @@ export async function runMinionSession(
       parentToolNames: opts.parentToolNames,
       // Spawn never unions orchestrated comm tools; only tools contributed for this agent.
       extraTools: opts.extraTools ?? [],
+      onDispose: opts.onDispose,
       toolSyncEnabled: opts.toolSyncEnabled,
       toolSyncMaxWait: opts.toolSyncMaxWait,
 

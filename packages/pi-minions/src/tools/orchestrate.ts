@@ -7,7 +7,11 @@ import type {
 import { bindTreeActivity } from "../activity.js";
 import { findAgent, unknownAgentMessage } from "../agents.js";
 import { getConfig, type ResolvedConfig } from "../config.js";
-import { contributedToolsFor } from "../contributions.js";
+import {
+  activeContributions,
+  type MinionsContributions,
+  resolveParentRecallGrant,
+} from "../contributions.js";
 import type { PathOverlapLog } from "../coordination/index.js";
 import { logger } from "../logger.js";
 import {
@@ -33,14 +37,15 @@ import { applyStepLimit } from "../step-limit.js";
 import type { SubsessionManager } from "../subsessions/manager.js";
 import { TASK_TYPES } from "../task-types.js";
 import { type AgentTree, isTerminalStatus } from "../tree.js";
-import type {
-  AgentConfig,
-  OrchestratedTaskDescriptor,
-  OrchestrateInput,
-  OrchestrateResult,
-  TaskType,
+import {
+  type AgentConfig,
+  type OrchestratedTaskDescriptor,
+  type OrchestrateInput,
+  OrchestrateInputSchema,
+  type OrchestrateResult,
+  parseObservationGroups,
+  type TaskType,
 } from "../types.js";
-import { OrchestrateInputSchema } from "../types.js";
 
 export const OrchestrateToolParams = OrchestrateInputSchema;
 
@@ -53,6 +58,7 @@ export const ORCHESTRATE_REJECT_REASONS = {
   unknownAgent: "unknown agent",
   unknownModel: "unknown model",
   ephemeralDisabled: "ephemeral minions are disabled",
+  invalidObservationGroups: "invalid observationGroups",
   registrationAborted: "registration aborted",
   idAllocationFailed: "unable to allocate unique minion id",
 } as const;
@@ -74,6 +80,8 @@ export interface OrchestrateDeps {
    * Do not use this to rewrite allowlist math.
    */
   extraTools?: readonly string[];
+  /** Parent-scoped contributions. Defaults to the live aggregate for direct test calls. */
+  contributions?: MinionsContributions;
   /** Shared in-process mailbox. 3.2 owns live delivery. */
   mailbox?: MinionCommMailbox;
   /** Pending overlap notices for the next real parent packet. */
@@ -217,6 +225,7 @@ function startRegisteredChild(
   parentToolNames: string[],
   child: RegisteredChild,
   piConfig: ResolvedConfig,
+  contributions: MinionsContributions,
 ): Promise<void> {
   const { tree, subsessionManager } = deps;
   const { id, lifecycleId, epoch, name, task, config, parentModel } = child;
@@ -227,7 +236,20 @@ function startRegisteredChild(
     return Promise.resolve();
   }
   const injected = injectBoundCommTools(deps, mailbox, group, id, lifecycleId, epoch);
-  const agentTools = task.agent ? contributedToolsFor(config.name) : [];
+  const agentTools = task.agent ? contributions.toolsFor(config.name) : [];
+  const parentRecall = resolveParentRecallGrant(contributions, {
+    parent: ctx,
+    child: {
+      id,
+      name,
+      task: task.task,
+      agent: task.agent,
+      kind: "orchestrated",
+      groupId: group.groupId,
+    },
+    observationGroups: task.observationGroups ?? [],
+  });
+  const disposeParentRecall = parentRecall.dispose;
   const authority = { groupId: group.groupId, childId: id, lifecycleId, epoch };
   const ownsLiveAuthority = (): boolean => {
     const current = tree.get(id);
@@ -258,12 +280,14 @@ function startRegisteredChild(
       modelRegistry: ctx.modelRegistry,
       parentModel,
       parentToolNames,
-      customTools: [...injected.tools, ...agentTools],
+      customTools: [...injected.tools, ...agentTools, ...parentRecall.tools],
       extraTools: [
         ...injected.names,
         ...agentTools.map((tool) => tool.name),
+        ...parentRecall.tools.map((tool) => tool.name),
         ...(deps.extraTools ?? []),
       ],
+      onDispose: disposeParentRecall,
       toolSyncEnabled: piConfig.toolSync.enabled,
       toolSyncMaxWait: piConfig.toolSync.maxWait * 1000,
       onToolActivity: bound.onToolActivity,
@@ -341,9 +365,11 @@ function startRegisteredChild(
         });
       } finally {
         sessionTimeout.clear();
+        await disposeParentRecall();
       }
     })
-    .catch((err: unknown) => {
+    .catch(async (err: unknown) => {
+      await disposeParentRecall();
       const error = err instanceof Error ? err.message : String(err);
       if (ownsLiveAuthority()) tree.updateStatus(id, "failed", 1, error);
       deps.onLifecycle?.({
@@ -373,6 +399,7 @@ export function orchestrate(deps: OrchestrateDeps) {
     ctx: ExtensionContext,
   ): Promise<AgentToolResult<OrchestrateResult>> {
     const hostMode = ctx.mode;
+    const contributions = deps.contributions ?? activeContributions();
     if (!isPersistentHost(hostMode)) {
       logOrchestrate("host-rejected", {
         hostMode,
@@ -438,6 +465,16 @@ export function orchestrate(deps: OrchestrateDeps) {
         continue;
       }
 
+      const parsedGroups = parseObservationGroups(spec.observationGroups);
+      if (!parsedGroups.ok) {
+        rejected.push({
+          index,
+          reason: ORCHESTRATE_REJECT_REASONS.invalidObservationGroups,
+          value: parsedGroups.error,
+        });
+        continue;
+      }
+
       const agent = optionalString(spec.agent);
       if (!agent && !piConfig.allowEphemeral) {
         rejected.push({ index, reason: ORCHESTRATE_REJECT_REASONS.ephemeralDisabled });
@@ -488,6 +525,7 @@ export function orchestrate(deps: OrchestrateDeps) {
         taskType: spec.taskType,
         model: optionalString(spec.model),
         domain: spec.domain,
+        observationGroups: parsedGroups.groups.length > 0 ? parsedGroups.groups : undefined,
       };
 
       tree.add(id, name, task, {
@@ -543,6 +581,7 @@ export function orchestrate(deps: OrchestrateDeps) {
         parentToolNames,
         child,
         piConfig,
+        contributions,
       ).catch((err: unknown) => {
         const error = err instanceof Error ? err.message : String(err);
         logger.error("orchestrate", "detached-start", {
