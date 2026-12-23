@@ -18,11 +18,15 @@
     {
       "text": "Provisional 2478017 not accepted. Review found redaction leaks, clipped pointers, and incorrect attribution on partial rejection. Correcting before .7/.8. Consumers must pass canonical entryId and messageIndex rather than slice-local occurrence.",
       "timestamp": "2026-12-23T23:25:39Z"
+    },
+    {
+      "text": "Tree 18faedf8 passed 2392 tests, lint and typecheck. Review confirmed visibility and clipping fixes but found text-only spawn failure misattribution for nested and HALTED errors. Fix before consumption.",
+      "timestamp": "2026-12-23T23:40:50Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Render attributed evidence and bounded Pi delegation briefs",
   "type": "task",
-  "updated_at": "2026-12-23T23:25:39Z"
+  "updated_at": "2026-12-23T23:40:50Z"
 }
