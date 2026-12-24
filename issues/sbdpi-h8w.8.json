@@ -20,11 +20,15 @@
     {
       "text": "1bc62c2 fixed first review cases; holding for below-cap Japanese data loss, next/previous surrogate boundary and same-entry qualification loss. Native host diagnostic separate.",
       "timestamp": "2026-12-24T00:42:34Z"
+    },
+    {
+      "text": "Native installed Pi 1.10.0 probe on 8bafbff vs ee913fd under /tmp/opencode/om2.S0sOFL/host8: node probe.mjs --pi ../w8 --out candidate-8bafbff. 7/7 calls handler, session and provider bytes identical. Revised huge message and 21k neighbor preserve literal and qualification; repeated recall returns one original occurrence; newest five hits present. Empty nearby context header remains visible on repeated query. Assessing duplicate o200k ownership before acceptance.",
+      "timestamp": "2026-12-24T00:52:57Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Return original evidence first and page om_recall by source part",
   "type": "task",
-  "updated_at": "2026-12-24T00:42:34Z"
+  "updated_at": "2026-12-24T00:52:57Z"
 }
