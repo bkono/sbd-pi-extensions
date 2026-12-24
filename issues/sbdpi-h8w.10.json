@@ -19,11 +19,15 @@
     {
       "text": "At 95ba3d4 reproduced cross-parent discovery in synthetic probe.sDtU1h: requireAgent(proofprobe) changed from parentA to parentB despite A.agentDirs() containing only A. Both production dispatch paths use this global lookup. Fix required before acceptance.",
       "timestamp": "2026-12-23T23:50:09Z"
+    },
+    {
+      "text": "Accepted bd4196c after independent recheck. I repeated synthetic discovery under probe.sDtU1h: old A became B, new A/B/unscoped resolve parentA/parentB/undefined. Pending grants revoked before runtime resolution under halt/shutdown. 2395 root tests green, log10. .15 must validate and pin dispatch-time durable group coverage, revoke synchronously and recheck before returning. Contract in contributions.ts.",
+      "timestamp": "2026-12-24T00:01:03Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Bind optional group references to individual Minion dispatches",
   "type": "task",
-  "updated_at": "2026-12-23T23:50:09Z"
+  "updated_at": "2026-12-24T00:01:03Z"
 }
