@@ -12,9 +12,15 @@
   "id": "sbdpi-h8w.8",
   "labels": [],
   "parent": "sbdpi-h8w",
+  "comments": [
+    {
+      "text": "Lead reproduced at 37d5833: recallLookup on a single user entry with \" long\".repeat(26000) + \" EXACT_X17 only after migration\" returns Showing 1 of 1 but omits the literal and qualification. 30 repeats passes. Budget actual match-centered evidence, not entry prefixes.",
+      "timestamp": "2026-12-24T00:14:31Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Return original evidence first and page om_recall by source part",
   "type": "task",
-  "updated_at": "2026-12-23T23:50:30Z"
+  "updated_at": "2026-12-24T00:14:31Z"
 }
