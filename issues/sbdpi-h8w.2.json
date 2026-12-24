@@ -1,9 +1,7 @@
 {
   "assignee": "om2-worker-2",
   "blocked_by": [],
-  "blocks": [
-    "sbdpi-h8w.9"
-  ],
+  "blocks": [],
   "closed_at": "2026-12-23T23:29:27Z",
   "created": "2026-12-23T22:43:13Z",
   "description": "Apply the existing parentOnlyTools contribution to synchronization and final tool selection, including overrides. Keep the packaged OM extension out before child hooks run on both spawn and orchestrate. Do not add parent access here.\n\nOwn packages/pi-minions/src/subsessions/manager.ts, contributions.ts, __tests__/{child-tools,subsession-manager,contributions}.test.ts.\nIndependent start. OM-2 · Read `git show beadwork:attachments/sbdpi-h8w/pi-om-punch-list.md` including Delivery contract and Left out on purpose. One scope, no compatibility. Synthetic data and isolated homes only unless separately approved.\n\n## Predicate\nNeither child path waits for or receives om_recall, OM commands, prompts or model work. Legitimate async child tools still synchronize and compaction stays native.\n\n## Evidence\nRun `npm run test -w @solvedbydev/pi-minions -- child-tools subsession-manager contributions`. Supply om_recall in parent tools, explicit lists and extras with a parent-only contributor. Exercise both load orders, capture expected names, hook loading, poll count, final allowlist and native compact. Expect zero missing-recall polls and successful delayed unrelated tool discovery.",
