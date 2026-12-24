@@ -9,9 +9,15 @@
   "id": "sbdpi-cvz.2",
   "labels": [],
   "parent": "sbdpi-cvz",
+  "comments": [
+    {
+      "text": "Workflow f2543d8c2767f5382986a2a2b73eadb6a9033b19. pnpm lint/test/typecheck clean, 65 tests incl 19 portable. In an isolated home I ran a real e671ac0 bootstrap against a local git remote, fast-forwarded that remote to f2543d8, invoked the previous installed command and observed both package entries once. Second invocation left settings byte-identical. Evidence /tmp/opencode/cvz.iU4L2Y/{wf-*.log,update.6vk986}. Not independently releasable. Paired review and verification in .3.",
+      "timestamp": "2026-12-24T07:07:47Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Install OM beside Minions without selecting a parent",
   "type": "task",
-  "updated_at": "2026-12-24T06:58:49Z"
+  "updated_at": "2026-12-24T07:07:47Z"
 }
