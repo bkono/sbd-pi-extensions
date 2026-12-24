@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-24T06:45:03Z",
+  "description": "Read plan revision 1 via `git show 5329a955f204:attachments/sbdpi-cvz/plan.md`, §§A–E and F exclusions. One Pi owner across packages/pi-om-extension and the Minions seams in packages/pi-minions (contributions, task descriptors, both launch paths, child tools and lifecycle). Include behavior tests and operator docs. Start from main. Keep the existing entry and SessionOM. Do not split publication, window safety and retained skills into independently designed changes. Own the shared observer/recall renderer, branch recovery and task-bound grant decision here. Use synthetic sources only. No rollout.\n\n## Predicate\nOn a selected parent, preparation continues during work without changing the prefix until a qualifying wake, pressure or compaction. The next request preserves loaded instructions, correction, complete tool exchanges and assignment evidence. Pause and interrupted writes recover from branch facts. Ordinary parents and children have no implicit OM. Only a granted child can read its scoped evidence while authorized.\n\n## Evidence\nRun npm run lint, npm run test and npm run typecheck. Include all component cases in A–E. Capture Pi request messages and durable state across 61k ready vs unbuffered, 100k deferred, cold/provider wakes, tool-only pressure, model switch, 24k eviction/reload, reflection, interruption and two compactions. Inspect real Minions argument shapes and observer input; recover the last owner, late correction and full brief by paging. Confirm original first hit under parallel output, native siblings, both dispatch paths and revocation during lookup. Record the tested Pi commit and results. The installed simulation belongs only to the joined check.",
+  "id": "sbdpi-cvz.1",
+  "labels": [],
+  "parent": "sbdpi-cvz",
+  "priority": 1,
+  "status": "open",
+  "title": "Keep the selected parent's instructions, assignments and evidence through Pi context changes",
+  "type": "task",
+  "updated_at": "2026-12-24T06:45:03Z"
+}
