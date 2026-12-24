@@ -29,11 +29,15 @@
     {
       "text": "Lead ran same env -i control.sh with workflow efbd43b and Pi 1471eea. All 27 checks passed, log9/candidate.aFSMZt, vs sole timeout failure on ed9f4b5. Pending review of tool sync candidate.",
       "timestamp": "2026-12-24T00:27:50Z"
+    },
+    {
+      "text": "Immediate parent add9a75, same workflow efbd43b and isolated driver. 26/27, two async-tools-timeout events for codemode/tool_search (5000ms). Fix 1471eea 27/27, events from both children, neither timed out. See /tmp/opencode/om2.S0sOFL/log9/{exact-parent.nPHcDT,candidate.aFSMZt}.",
+      "timestamp": "2026-12-24T00:29:23Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Prove the installed toggle and child isolation in the Pi terminal",
   "type": "task",
-  "updated_at": "2026-12-24T00:27:50Z"
+  "updated_at": "2026-12-24T00:29:23Z"
 }
