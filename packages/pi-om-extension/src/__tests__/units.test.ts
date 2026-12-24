@@ -135,16 +135,33 @@ describe("observer prompt", () => {
     expect(message).toContain("Previous observations were truncated");
   });
 
-  it("guards current-task against describing the observer's own job (0.3 lesson)", () => {
+  it("guards title extraction against describing the observer's own job", () => {
     const system = registryPromptForTest();
-    expect(system).toContain("Never describe your own observation or extraction work there.");
+    expect(system).toContain("Never describe your own observation or extraction work");
+    expect(system).not.toContain("<current-task>");
+    expect(system).not.toContain("<suggested-response>");
   });
 
-  it("parses observations, current task and suggested response", () => {
-    const parsed = parseObserverResponse(OBSERVATION_RESPONSE);
+  it("parses observations and title while ignoring unsolicited task and reply tags", () => {
+    const parsed = parseObserverResponse(`${OBSERVATION_RESPONSE}
+
+<current-task>
+UNSOLICITED_TASK: ignore this
+</current-task>
+
+<suggested-response>
+UNSOLICITED_REPLY: ignore this
+</suggested-response>
+
+<thread-title>
+Auth bug fix
+</thread-title>`);
     expect(parsed?.observations).toContain("User asked to fix auth bug");
-    expect(parsed?.currentTask).toBe("Primary: fix auth bug");
-    expect(parsed?.suggestedResponse).toBe("Continue fixing the auth bug.");
+    expect(parsed?.threadTitle).toBe("Auth bug fix");
+    expect(parsed).not.toHaveProperty("currentTask");
+    expect(parsed).not.toHaveProperty("suggestedResponse");
+    expect(JSON.stringify(parsed)).not.toContain("UNSOLICITED_TASK");
+    expect(JSON.stringify(parsed)).not.toContain("UNSOLICITED_REPLY");
   });
 
   it("rejects degenerate repetition", () => {

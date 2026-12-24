@@ -5,7 +5,6 @@ import { optimizeObservationsForContext } from "./upstream/parse";
 import {
   OBSERVATION_CONTEXT_INSTRUCTIONS,
   OBSERVATION_CONTEXT_PROMPT_THREAD,
-  OBSERVATION_CONTINUATION_HINT,
 } from "./upstream/prompts";
 
 /** Name of the system prompt section OM owns. */
@@ -35,12 +34,5 @@ export function buildOMSection(state: OMState, now: Date, timeZone?: string): st
     `${OBSERVATION_CONTEXT_PROMPT_THREAD}\n\n${OBSERVATION_CONTEXT_INSTRUCTIONS}\n\n${RECALL_INSTRUCTIONS}`,
     `<observations>\n${rendered.trim()}\n</observations>`,
   ];
-  if (state.currentTask) parts.push(`<current-task>\n${state.currentTask}\n</current-task>`);
-  if (state.suggestedResponse) {
-    parts.push(`<suggested-response>\n${state.suggestedResponse}\n</suggested-response>`);
-  }
   return `<observational-memory>\n${parts.join("\n\n")}\n</observational-memory>`;
 }
-
-/** Synthetic first message once earlier context lives in memory (Mastra processor.ts). */
-export const CONTINUATION_REMINDER = `<system-reminder>${OBSERVATION_CONTINUATION_HINT}</system-reminder>`;

@@ -289,7 +289,7 @@ describe("review regressions", () => {
     expect(new Set(summaries).size).toBe(2);
   });
 
-  it("buffered observer calls skip continuation hints, like Mastra's async buffer", async () => {
+  it("buffered observer omits retired task and reply hints while preserving title", async () => {
     await toolStep(om, session, host, 7_000);
     await om.settled();
     const call = registry.calls[0]!;
@@ -299,19 +299,19 @@ describe("review regressions", () => {
     expect(call.user).toMatch(/Output <observations> every time\.$/);
   });
 
-  it("sync observation gets the full extractor set and prior blocks", async () => {
+  it("sync observer gets prior title only and no task or reply hints", async () => {
     const { buildObserverUserMessage } = await import("../observer.js");
     const user = buildObserverUserMessage({
       messages: [],
       activeObservations: "",
-      priorCurrentTask: "Primary: read all files",
       priorThreadTitle: "File reads",
       previousObserverTokens: 1_000,
       toolResultMaxTokens: 5_000,
     });
-    expect(user).toContain("- prior current-task: Primary: read all files");
-    expect(user).toContain("<current-task>\nPrimary: read all files\n</current-task>");
     expect(user).toContain("<thread-title>\nFile reads\n</thread-title>");
+    expect(user).not.toContain("prior current-task");
+    expect(user).not.toContain("<current-task>");
+    expect(user).not.toContain("<suggested-response>");
     expect(user).not.toContain("Output <observations> every time.");
   });
 
