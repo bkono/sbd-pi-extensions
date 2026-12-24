@@ -104,6 +104,15 @@ export function append(session: SessionManager, message: AgentMessage): string {
 }
 
 /** Commit boundary drafts the way Pi's `_applyBoundaryDrafts` does. */
+export function customMessage(
+  session: SessionManager,
+  customType: string,
+  text: string,
+  details?: unknown,
+): string {
+  return session.appendCustomMessageEntry(customType, text, false, details);
+}
+
 export function commit(session: SessionManager, drafts: readonly SessionBoundaryDraft[]): void {
   for (const draft of drafts) {
     if (draft.type === "custom") session.appendCustomEntry(draft.customType, draft.data);
@@ -124,15 +133,7 @@ export const OBSERVATION_RESPONSE = `<observations>
 Date: Nov 11, 2026
 * 🔴 (10:00) User asked to fix auth bug
 * 🟡 (10:01) Agent read src/auth.ts
-</observations>
-
-<current-task>
-Primary: fix auth bug
-</current-task>
-
-<suggested-response>
-Continue fixing the auth bug.
-</suggested-response>`;
+</observations>`;
 
 export interface FakeRegistry extends ModelAccess {
   calls: { model: string; system: string; user: string }[];

@@ -9,7 +9,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 
 import { type ResolvedOMConfig, thresholdsFor } from "./config.js";
-import { buildOMSection, CONTINUATION_REMINDER, OM_SECTION } from "./context.js";
+import { buildOMSection, OM_SECTION } from "./context.js";
 import {
   activatableChunks,
   type ContextUnit,
@@ -99,8 +99,6 @@ interface BufferedReflection {
   inputTokens: number;
   observations: string;
   observationTokens: number;
-  currentTask?: string;
-  suggestedResponse?: string;
   model: string;
 }
 
@@ -156,11 +154,11 @@ function temporalGaps(branch: readonly SessionEntry[]): Map<string, string> {
 }
 
 /**
- * The user message that started the current (or last) run. It stays raw in context while
- * newer work happens, even once observed: with it pruned mid-task the model only has the
- * continuation hint ("respond to the latest message") and a tool result, and it stops.
- * Measured in a live A/B: both this port and Mastra Code stopped right after activation
- * on a 43-step task that completes with OM off.
+ * The user message that started the current (or last) run. Later user corrections replace
+ * it as the protected request. It stays raw in context while newer work happens, even once
+ * observed: with it pruned mid-task the model only has memory and a tool result, and it
+ * stops. Measured in a live A/B: both this port and Mastra Code stopped right after
+ * activation on a 43-step task that completes with OM off.
  */
 export function protectedRequestId(entries: readonly ProjectedSessionEntry[]): string | undefined {
   for (let index = entries.length - 1; index >= 0; index -= 1) {
@@ -347,9 +345,9 @@ export class SessionOM {
   }
 
   /**
-   * `context_with_system`: owns the full transcript, so request-local omission, the
-   * continuation reminder and the OM section never collapse Pi's mid-transcript system
-   * messages the way a `context` result does.
+   * `context_with_system`: owns the full transcript, so request-local omission and the
+   * OM section never collapse Pi's mid-transcript system messages the way a `context`
+   * result does.
    */
   onSystem(messages: AgentMessage[], host: Host): AgentMessage[] | undefined {
     if (this.disposed) return undefined;
@@ -377,14 +375,7 @@ export class SessionOM {
       const sections = { ...(lead.sections ?? {}) };
       if (section === undefined) delete sections[OM_SECTION];
       else sections[OM_SECTION] = section;
-      const reminder = memory
-        ? [{ role: "user", content: CONTINUATION_REMINDER, timestamp: 0 } as AgentMessage]
-        : [];
-      return [
-        { ...(messages[0] as object), sections } as AgentMessage,
-        ...reminder,
-        ...messages.slice(1),
-      ];
+      return [{ ...(messages[0] as object), sections } as AgentMessage, ...messages.slice(1)];
     }
 
     // Omit observed entries whose context edits are not committed yet.
@@ -450,10 +441,7 @@ export class SessionOM {
     const sections = { ...(lead.sections ?? {}) };
     if (section === undefined) delete sections[OM_SECTION];
     else sections[OM_SECTION] = section;
-    const reminder = memory
-      ? [{ role: "user", content: CONTINUATION_REMINDER, timestamp: 0 } as AgentMessage]
-      : [];
-    return [{ ...(messages[0] as object), sections } as AgentMessage, ...reminder, ...rest];
+    return [{ ...(messages[0] as object), sections } as AgentMessage, ...rest];
   }
 
   /** `turn_end`: buffer, activate in band, block only at blockAfter, reflect, commit. */
@@ -595,8 +583,8 @@ export class SessionOM {
   /**
    * Once per provider request, after {@link onContext}: whether this request's cached prefix
    * moves anyway. OM changes the prefix only with an activation or reflection, which changes
-   * the rendered section (the omissions and the continuation reminder move with it), and the
-   * cache is gone after a compaction or a model switch. Keyed on the rendered section, not
+   * the rendered section (and the omissions move with it), and the cache is gone after a
+   * compaction or a model switch. Keyed on the rendered section, not
    * on what it is built from, so a date change with no memory reports no move. Other context
    * rewriters (hashline's stale masks) hold rewrites of already-sent items for these
    * requests. Undefined while OM is off, so they do not wait on boundaries that never come;
@@ -721,13 +709,7 @@ export class SessionOM {
 
   /** Everything the OM section renders from; the section is byte-stable while it holds. */
   private sectionKey(state: OMState, now: Date): string {
-    return [
-      state.activated.join(","),
-      state.reflection?.id ?? "",
-      state.currentTask ?? "",
-      state.suggestedResponse ?? "",
-      now.toDateString(),
-    ].join("|");
+    return [state.activated.join(","), state.reflection?.id ?? "", now.toDateString()].join("|");
   }
 
   private section(state: OMState, host: Host): string | undefined {
@@ -914,18 +896,21 @@ export class SessionOM {
   ): Promise<ChunkData> {
     const operationSignal = options.signal ?? this.requestSignal();
     if (operationSignal.aborted || this.disposed) throw new Error("observation cancelled");
+    const messages = units.flatMap((unit) => unit.messages);
+    const messageEntryIds = units.flatMap((unit) =>
+      unit.messages.map((_, messageIndex) => ({ entryId: unit.entryId, messageIndex })),
+    );
     const result = await observe(
       host.registry,
       candidates,
       {
-        messages: units.flatMap((unit) => unit.messages),
+        messages,
+        entryIds: messageEntryIds,
         activeObservations: renderObserverContext(
           state,
           options.buffered,
           liveBufferedChunks(state, this.units(host.projection())),
         ),
-        priorCurrentTask: state.latestTask ?? state.currentTask,
-        priorSuggestedResponse: state.latestSuggestion ?? state.suggestedResponse,
         priorThreadTitle: host.getSessionName?.(),
         buffered: options.buffered,
         previousMessage: this.predecessor(host, units[0]?.entryId),
@@ -951,8 +936,6 @@ export class SessionOM {
       range: `${entryIds[0]}:${entryIds.at(-1)}`,
       createdAt: host.now(),
       model: result.model,
-      currentTask: result.currentTask,
-      suggestedResponse: result.suggestedResponse,
       threadTitle: result.threadTitle,
     };
   }
@@ -1136,8 +1119,6 @@ export class SessionOM {
             {
               signal: this.requestSignal(),
               timeoutMs: this.config.modelCallTimeoutMs,
-              priorCurrentTask: state.latestTask ?? state.currentTask,
-              priorSuggestedResponse: state.latestSuggestion ?? state.suggestedResponse,
             },
           );
           if (epoch !== this.epoch || this.disposed) return;
@@ -1263,8 +1244,6 @@ export class SessionOM {
       foldedChunkIds: [...folded],
       at: host.now(),
       model: result.model,
-      currentTask: result.currentTask,
-      suggestedResponse: result.suggestedResponse,
     };
     this.pending.push({ customType: OM_REFLECTION, data });
   }

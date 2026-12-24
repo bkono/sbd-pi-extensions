@@ -31,8 +31,6 @@ export interface ChunkData {
   range: string;
   createdAt: number;
   model: string;
-  currentTask?: string;
-  suggestedResponse?: string;
   /** Title the observer proposed; OM applies it as the Pi session name unless the user named it. */
   threadTitle?: string;
 }
@@ -56,8 +54,6 @@ export interface ReflectionData {
   foldedChunkIds: string[];
   at: number;
   model: string;
-  currentTask?: string;
-  suggestedResponse?: string;
 }
 
 export type OMEntryDraft =
@@ -80,16 +76,6 @@ export interface OMState {
   bufferedEntryIds: Set<string>;
   observationTokens: number;
   generation: number;
-  /** Task and suggestion shown to the model: as of the last activation or reflection. */
-  currentTask?: string;
-  suggestedResponse?: string;
-  /**
-   * Latest task and suggestion from any observation, buffered or not. Mastra persists
-   * these at buffer time and feeds them to the next observer call as prior hints; the
-   * section only picks them up at activation, so it stays cache-stable in between.
-   */
-  latestTask?: string;
-  latestSuggestion?: string;
   /** Last OM write that changed what the model sees (activation or reflection). */
   lastActivationAt?: number;
 }
@@ -129,10 +115,6 @@ export function replayState(
   const activated: string[] = [];
   const activatedSet = new Set<string>();
   let reflection: ReflectionData | undefined;
-  let currentTask: string | undefined;
-  let suggestedResponse: string | undefined;
-  let latestTask: string | undefined;
-  let latestSuggestion: string | undefined;
   let lastActivationAt: number | undefined;
 
   for (const draft of drafts) {
@@ -140,8 +122,6 @@ export function replayState(
       case OM_CHUNK:
         if (!chunks.has(draft.data.id)) chunkOrder.push(draft.data.id);
         chunks.set(draft.data.id, draft.data);
-        if (draft.data.currentTask) latestTask = draft.data.currentTask;
-        if (draft.data.suggestedResponse) latestSuggestion = draft.data.suggestedResponse;
         break;
       case OM_ACTIVATION:
         for (const id of draft.data.chunkIds) {
@@ -150,16 +130,10 @@ export function replayState(
           activatedSet.add(id);
           activated.push(id);
         }
-        currentTask = latestTask ?? currentTask;
-        suggestedResponse = latestSuggestion ?? suggestedResponse;
         lastActivationAt = draft.data.at;
         break;
       case OM_REFLECTION:
         reflection = draft.data;
-        if (draft.data.currentTask) currentTask = latestTask = draft.data.currentTask;
-        if (draft.data.suggestedResponse) {
-          suggestedResponse = latestSuggestion = draft.data.suggestedResponse;
-        }
         lastActivationAt = draft.data.at;
         break;
     }
@@ -200,10 +174,6 @@ export function replayState(
     bufferedEntryIds,
     observationTokens,
     generation: reflection?.generation ?? 0,
-    currentTask,
-    suggestedResponse,
-    latestTask,
-    latestSuggestion,
     lastActivationAt,
   };
 }
@@ -225,8 +195,8 @@ export function hasActiveMemory(state: OMState): boolean {
 
 /**
  * Mastra async-buffer `prepare` (combineObservationsForBuffering): a buffered observer sees
- * active memory plus every buffered chunk still pending activation, so the chain of task,
- * progress and counts survives until activation.
+ * active memory plus every buffered chunk still pending activation, so the chain of
+ * observations and counts survives until activation.
  */
 export function renderObserverContext(
   state: OMState,
