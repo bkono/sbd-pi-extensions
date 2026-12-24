@@ -172,3 +172,29 @@ it("redacts hidden blocks, searches only the first 2k reasoning chars and clips 
   expect(await h.recall({ query: "further" })).toMatch(/not fully searched/);
   expect(await h.recall({ query: "Tool Call edit" })).toMatch(/No raw history/);
 });
+
+it("puts the matched path and attributed adjacent user limits before older hits, excluding recall echoes", async () => {
+  const h = extension();
+  await h.fire("session_start");
+  await h.toggle();
+  const s = h.session;
+  const path = "src/invoice.ts";
+  append(s, user(`Obsolete assignment: change ${path}`));
+  append(s, assistantText(textOf(21000)));
+  append(s, user(`unrelated preamble ${textOf(21000)} Only on the audit branch.`));
+  const task = append(s, assistantText(`I will check ${path}.`));
+  const limit = append(s, user("Inspection only, no edits."));
+  append(s, assistantToolCall("lookup", "om_recall", { query: path }));
+  append(s, toolResult("lookup", "om_recall", `echo of ${path}, echo-only phrase`));
+  const hit = await h.recall({ query: path });
+  expect(hit.startsWith(`[entry ${task} part 0 · Assistant`)).toBe(true);
+  expect(hit.slice(0, 500)).toContain(path);
+  expect(hit.slice(0, 500)).toContain(`entry ${limit} part 0 · User`);
+  expect(hit.slice(0, 500)).toContain("Inspection only, no edits.");
+  expect(hit).toContain("Only on the audit branch.");
+  expect(hit).toContain("Obsolete assignment");
+  expect(hit.indexOf("Inspection only")).toBeLessThan(hit.indexOf("Obsolete assignment"));
+  expect(hit).not.toMatch(/unrelated preamble|om_recall|echo-only/);
+  expect(countTokens(hit)).toBeLessThanOrEqual(20000);
+  expect(await h.recall({ query: "echo-only phrase" })).toContain("No raw history");
+});

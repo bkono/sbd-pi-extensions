@@ -291,18 +291,8 @@ async function executeSpawn(
     }
   }
 
-  if (anyFailed) {
-    if (isSingleMinion) {
-      const errorMsg = firstMinion.finalOutput || "exited with error";
-      throw new Error(`Minion ${firstMinion.name} (${firstMinion.id}) failed: ${errorMsg}`);
-    }
-
-    const failedNames = minions.filter((m) => m.status === "failed").map((m) => m.name);
-    throw new Error(
-      `Batch spawn failed. Failed minions: ${failedNames.join(", ")}. Check individual outputs for details.`,
-    );
-  }
-
+  // Returning an error keeps Pi's final per-child details and sibling outputs.
+  if (anyFailed) result.isError = true;
   return result;
 }
 

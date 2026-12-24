@@ -11,6 +11,7 @@ import { parseObservationGroups } from "./upstream/observation-groups";
 
 export const RECALL_MAX_TOKENS = 20_000;
 const PAGE = 4_000;
+const NEIGHBOR_CHARS = 600;
 export const recallParams = Type.Object(
   {
     query: Type.Optional(
@@ -32,11 +33,16 @@ export const recallParams = Type.Object(
 interface Source extends Part {
   id: string;
   index: number;
+  position: number;
+  user: boolean;
 }
 
-export function sources(branch: readonly SessionEntry[]): Source[] {
+export function sources(branch: readonly SessionEntry[], allowed?: ReadonlySet<string>): Source[] {
+  let position = 0;
   return branch.flatMap((entry) => {
     if (entry.type !== "message" && entry.type !== "custom_message") return [];
+    position++;
+    if (allowed && !allowed.has(entry.id)) return [];
     if (
       entry.type === "message" &&
       entry.message.role === "bashExecution" &&
@@ -45,7 +51,13 @@ export function sources(branch: readonly SessionEntry[]): Source[] {
       return [];
     return sessionEntryToContextMessages(entry).flatMap((message) =>
       messageParts(message, { toolResultMaxTokens: 8000, reasoningMaxChars: 4000 }).map(
-        (part, index) => ({ ...part, id: entry.id, index }),
+        (part, index) => ({
+          ...part,
+          id: entry.id,
+          index,
+          position,
+          user: message.role === "user",
+        }),
       ),
     );
   });
@@ -60,25 +72,37 @@ function page(part: Source, start: number, end: number): string {
 
 function search(parts: Source[], query: string): string {
   const needle = query.toLowerCase();
-  const hits: string[] = [];
-  const echoes: string[] = [];
+  const passages: string[] = [];
+  // Only user messages can qualify an assignment. Index by original position:
+  // filtering a grant, redaction or echo must never join distant messages.
+  const users = new Map<number, Source>();
+  for (const part of parts) if (part.user) users.set(part.position, part);
   let limited = false;
   for (let i = parts.length - 1; i >= 0; i--) {
     const part = parts[i]!;
+    if (part.echo) continue;
     const body = part.reasoning
       ? part.body.slice(0, 2000)
       : part.brief
         ? part.body.slice(0, 6000)
         : part.body;
     if (part.clipped || body.length < part.body.length) limited = true;
+    if (passages.length === 5) continue;
     const match = body.toLowerCase().lastIndexOf(needle);
     if (match < 0) continue;
     const start = Math.max(0, match - 900);
     const end = Math.min(part.body.length, match + query.length + 1400);
-    const target = part.echo ? echoes : hits;
-    if (target.length < 5) target.push(page(part, start, end));
+    let passage = page(part, start, end);
+    for (const delta of [1, -1]) {
+      const neighbor = users.get(part.position + delta);
+      if (!neighbor || neighbor.body.toLowerCase().includes(needle)) continue;
+      users.delete(neighbor.position);
+      const from = delta > 0 ? 0 : Math.max(0, neighbor.body.length - NEIGHBOR_CHARS);
+      const to = Math.min(neighbor.body.length, from + NEIGHBOR_CHARS);
+      passage += `\n\n${delta > 0 ? "Following" : "Preceding"} message:\n${page(neighbor, from, to)}`;
+    }
+    passages.push(passage);
   }
-  const passages = hits.length ? hits : echoes;
   const note = limited
     ? "\n[Some sources clipped or not fully searched. Page a brief with range, part and offset.]"
     : "";
@@ -147,11 +171,11 @@ export function parentRecall(
   const entries = branch.filter((entry) => members.has(entry.id));
   if (entries.length !== members.size) return;
   // Only an OM omission authorizes reading behind a context edit.
-  const pinned = sources(
-    entries.filter(
-      (e) => !state.independentEdits.has(e.id) && !(e.type === "custom_message" && !e.display),
-    ),
-  ).filter((row) => !row.reasoning && !row.echo);
+  for (const e of entries) {
+    if (state.independentEdits.has(e.id) || (e.type === "custom_message" && !e.display))
+      members.delete(e.id);
+  }
+  const pinned = sources(branch, members).filter((row) => !row.reasoning && !row.echo);
   if (!pinned.length) return;
   return {
     name: "parent_recall",

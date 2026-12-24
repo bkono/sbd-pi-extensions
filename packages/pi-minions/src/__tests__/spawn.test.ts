@@ -4,6 +4,8 @@ import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Check } from "typebox/value";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { assistantToolCall } from "../../../pi-om-extension/src/__tests__/helpers.js";
+import { buildObserverUserMessage } from "../../../pi-om-extension/src/observer.js";
 import { logger } from "../logger.js";
 import { ORCHESTRATED_COMM_TOOL_NAMES } from "../orchestration/index.js";
 import { runMinionSession } from "../spawn.js";
@@ -118,11 +120,7 @@ describe("foreground spawn tool", () => {
     return { tree, started, execute, ctx, waiters };
   }
 
-  async function startSpawn(
-    params: SpawnToolParams,
-  ): Promise<
-    ReturnType<typeof harness> & { pending: Promise<unknown>; settled: { value: boolean } }
-  > {
+  async function startSpawn(params: SpawnToolParams) {
     const h = harness();
     const settled = { value: false };
     const pending = h.execute("tool-1", params, undefined, undefined, h.ctx).finally(() => {
@@ -242,8 +240,73 @@ describe("foreground spawn tool", () => {
     expect(settled.value).toBe(false);
 
     childWaiters[1]?.resolve({ class: "settled", exitCode: 0, output: "b done" });
-    await pending;
+    expect((await pending).isError).not.toBe(true);
     expect(settled.value).toBe(true);
+  });
+
+  it("returns mixed child outcomes in dispatch order with error attribution in the observer input", async () => {
+    const tasks = [{ task: "inspect invoice.ts" }, { task: "inspect taxes.ts" }];
+    const { started, pending, waiters } = await startSpawn({ tasks });
+    waiters[1]!.resolve({ class: "failed", exitCode: 1, output: "tax check failed" });
+    waiters[0]!.resolve({ class: "settled", exitCode: 0, output: "invoice approved" });
+    const result = await pending;
+    expect(result).toMatchObject({
+      isError: true,
+      details: {
+        status: "failed",
+        minions: [
+          {
+            id: started[0]!.id,
+            task: tasks[0]!.task,
+            status: "completed",
+            finalOutput: "invoice approved",
+          },
+          {
+            id: started[1]!.id,
+            task: tasks[1]!.task,
+            status: "failed",
+            finalOutput: "tax check failed",
+          },
+        ],
+      },
+    });
+    const transcript = buildObserverUserMessage({
+      messages: [
+        assistantToolCall("tool-1", "spawn", { tasks }),
+        {
+          ...result,
+          role: "toolResult",
+          toolCallId: "tool-1",
+          toolName: "spawn",
+          timestamp: Date.now(),
+          isError: result.isError === true,
+        },
+      ],
+      entryIds: ["dispatch", "outcome"],
+      activeObservations: "",
+      previousObserverTokens: 1000,
+      toolResultMaxTokens: 5000,
+    });
+    expect(transcript).toContain("Tool Error spawn call=tool-1");
+    expect(transcript).toContain(`task[0] child=${started[0]!.id} ${started[0]!.name} completed`);
+    expect(transcript).toContain(`task[1] child=${started[1]!.id} ${started[1]!.name} failed`);
+    expect(transcript).toContain("invoice approved");
+    expect(transcript).toContain("tax check failed");
+  });
+
+  it("returns a single failed child with its output and identity", async () => {
+    const { started, pending, waiters } = await startSpawn({ task: "inspect invoice.ts" });
+    waiters[0]!.resolve({ class: "failed", exitCode: 1, output: "invoice check failed" });
+    expect(await pending).toMatchObject({
+      isError: true,
+      details: { id: started[0]!.id, status: "failed", finalOutput: "invoice check failed" },
+    });
+  });
+
+  it("preserves the explicit do-not-retry signal on an intentional halt", async () => {
+    const { pending, waiters } = await startSpawn({ task: "stop this" });
+    waiters[0]!.resolve({ class: "aborted", exitCode: 1, output: "" });
+    await expect(pending).rejects.toThrow(/\[HALTED\].*do NOT retry or re-spawn/);
   });
 
   it("foreground spawn activity follows shared thinking/tool/settling, not starting...", async () => {
@@ -345,8 +408,12 @@ describe("foreground spawn tool", () => {
       },
       h.ctx,
     );
-    pendingExecutes.push(pending.catch(() => undefined));
-    await expect(pending).rejects.toThrow("sync boom");
+    pendingExecutes.push(pending);
+    expect(await pending).toMatchObject({
+      isError: true,
+      content: [{ type: "text", text: expect.stringContaining("sync boom") }],
+      details: { status: "failed", finalOutput: "sync boom" },
+    });
     expect(h.started).toHaveLength(0);
     expect(h.tree.listenerCount()).toBe(0);
   });

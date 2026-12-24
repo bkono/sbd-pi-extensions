@@ -31,14 +31,16 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-async function selected(early: boolean) {
+async function selected(early: boolean, withLimits = false) {
   const h = extension(newSession(), early ? connect : undefined);
   if (!early) connect(h.pi);
   await h.fire("session_start");
   await h.toggle();
   const s = h.session;
   const correction = append(s, user("Correction: Ana owns a.ts only until Friday."));
+  const limit = withLimits ? [append(s, user("Inspection only, no edits."))] : [];
   const gap = append(s, user("unshared gap"));
+  const separate = withLimits ? [append(s, user("Another assignment across the gap"))] : [];
   const reasoning = append(s, {
     ...assistantText(""),
     content: [
@@ -49,10 +51,11 @@ async function selected(early: boolean) {
   const echo = append(s, assistantToolCall("r", "om_recall", { query: "echo" }));
   const result = append(s, toolResult("r", "om_recall", "echo"));
   const end = append(s, assistantText("accepted"));
+  const entryIds = [correction, ...limit, ...separate, reasoning, echo, result, end];
   s.appendCustomEntry("om.chunk", {
     v: 1,
     id: "group",
-    entryIds: [correction, reasoning, echo, result, end],
+    entryIds,
     range: `${correction}:${end}`,
     observations: "* 🔴 (10:00) Assigned Ana",
     observationTokens: 8,
@@ -61,7 +64,7 @@ async function selected(early: boolean) {
   s.appendCustomEntry("om.activation", {
     v: 1,
     chunkIds: ["group"],
-    omitIds: [correction, reasoning, echo, result, end],
+    omitIds: entryIds,
     at: 1,
     messageTokens: 5000,
   });
@@ -73,7 +76,7 @@ it.each([
   "spawn",
   "orchestrate",
 ])("%s only shares exact pinned parts with one sibling and revokes at terminal", async (kind) => {
-  const { h, s, correction, gap, end } = await selected(kind === "spawn");
+  const { h, s, correction, gap, end } = await selected(kind === "spawn", true);
   const cwd = mkdtempSync(join(tmpdir(), "pi-om-child-"));
   h.ctx.cwd = cwd;
   Object.assign(h.registry, { getAll: () => [h.ctx.model], getAvailable: () => [h.ctx.model] });
@@ -131,8 +134,13 @@ it.each([
     const hit = await read({ query: "Ana" });
     expect(hit).toContain(correction);
     expect(hit).toContain("until Friday");
+    expect(hit).toContain("Inspection only, no edits.");
+    expect(hit).not.toMatch(/unshared gap|later assignment|echo|reasoning|hidden/);
+    const scoped = await read({ query: "Inspection only" });
+    expect(scoped).toContain("Inspection only");
+    expect(scoped).not.toMatch(/unshared gap|Another assignment/);
     const range = await read({ range: `${correction}:${end}` });
-    expect(range).not.toMatch(/echo|reasoning|hidden|gap|later assignment/);
+    expect(range).not.toMatch(/echo|reasoning|hidden|unshared gap|later assignment/);
     expect(await read({ range: gap })).toContain("No entries");
     expect(await read({ query: "later assignment" })).toContain("No raw history");
     const inflight = read({ query: "Ana" });
