@@ -3,7 +3,9 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import { completeWithFailover, type ModelAccess, modelLabel } from "./models.js";
 import { countTokens } from "./tokens.js";
 import {
+  neutralizeObservationGroupDelimiters,
   reconcileObservationGroupsFromReflection,
+  renderObservationGroupsForReflection,
   stripObservationGroups,
 } from "./upstream/observation-groups";
 import {
@@ -17,10 +19,14 @@ import {
   COMPRESSION_GUIDANCE,
   type CompressionLevel,
   MAX_COMPRESSION_LEVEL,
+  REFLECTION_DELEGATION_INSTRUCTIONS,
 } from "./upstream/prompts";
 
 /** Mastra starts non-Gemini reflectors at compression level 1 (getCompressionStartLevel). */
 export const REFLECTION_START_LEVEL: CompressionLevel = 1;
+
+/** Pi-specific reflector instruction; shares responsibility and group-heading rules across folds. */
+export const PI_REFLECTOR_INSTRUCTION = REFLECTION_DELEGATION_INSTRUCTIONS;
 
 export interface ReflectOutput {
   observations: string;
@@ -36,9 +42,12 @@ export function buildReflectorUserMessage(
   level: CompressionLevel,
   options: { buffered?: boolean } = {},
 ): string {
+  const rendered =
+    renderObservationGroupsForReflection(observations, { includeReflectionKind: true }) ??
+    stripObservationGroups(observations);
   let prompt = `## OBSERVATIONS TO REFLECT ON
 
-${stripObservationGroups(observations)}
+${rendered}
 
 ---
 
@@ -65,7 +74,7 @@ export async function reflect(
     buffered?: boolean;
   },
 ): Promise<ReflectOutput> {
-  const systemPrompt = buildReflectorSystemPrompt();
+  const systemPrompt = buildReflectorSystemPrompt(PI_REFLECTOR_INSTRUCTION);
   const maxLevel = Math.min(MAX_COMPRESSION_LEVEL, REFLECTION_START_LEVEL + 3) as CompressionLevel;
   let best: ReflectOutput | undefined;
   for (let level = REFLECTION_START_LEVEL; level <= maxLevel; level += 1) {
@@ -90,7 +99,8 @@ export async function reflect(
     // Mastra parseReflectorOutput: keep observation-group provenance (ids and source
     // ranges) so recall still reaches the raw messages behind reflected memory.
     const reflected =
-      reconcileObservationGroupsFromReflection(sanitized, observations) ?? sanitized;
+      reconcileObservationGroupsFromReflection(sanitized, observations) ??
+      neutralizeObservationGroupDelimiters(sanitized);
     if (!reflected.trim()) continue;
     const output: ReflectOutput = {
       observations: reflected,

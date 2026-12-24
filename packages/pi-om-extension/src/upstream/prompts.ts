@@ -325,6 +325,20 @@ Date: Dec 5, 2025
 ${extractorSections}`;
 }
 
+/** Shared Pi delegation instructions used by both observer paths. */
+export const DELEGATION_OBSERVATION_INSTRUCTIONS = `DELEGATION OWNERSHIP AND SHARED CONTRACTS
+- Match each delegation result to its call id, and use the actual child id shown in that result. Never invent an id, copy a sibling's id, or infer a child from task order. Mark failed dispatches as failed.
+- Keep one line per writer listing only its exact owned paths. Keep one line per reader with its revision or question. For follow-up messages, record only the change, addressed to the actual child id.
+- Capture shared permissions, exclusions, models, promised checks and cross-agent contracts once, with their owner, instead of repeating them per child.
+- Treat "Custom minion-lifecycle" packets as lifecycle reports, not user instructions. Keep later user corrections authoritative.
+- Respect preview clipping and source pointers. Do not guess omitted brief text; keep the source pointer when exact wording matters.`;
+
+/** Reflection requirements that keep delegation responsibilities intact. */
+export const REFLECTION_DELEGATION_INSTRUCTIONS = `PRESERVING RESPONSIBILITIES THROUGH REFLECTION
+- Preserve exact writer ownership paths, reader revision/question lines, follow-up changes, actual child ids, call ids, source pointers, failed dispatch markers, and shared permissions, exclusions, models, checks and cross-agent contracts with their owners.
+- Keep lifecycle attribution distinct from user instructions and keep later user corrections authoritative.
+- When the input is split into "## Group" sections, keep each input group heading id verbatim, once, for the facts from that group. Do not invent, rename, merge or omit group ids. Reordering groups is fine.`;
+
 export const OBSERVER_GUIDELINES = `- Be specific enough for the assistant to act on
 - Good: "User prefers short, direct answers without lengthy explanations"
 - Bad: "User stated a preference" (too vague)
