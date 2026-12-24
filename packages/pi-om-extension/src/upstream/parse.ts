@@ -12,20 +12,37 @@ import { safeSlice } from "./string-utils";
  */
 interface ParsedMemorySection {
   observations: string;
-  currentTask: string;
-  suggestedResponse: string;
   threadTitle: string;
 }
 
+const RETIRED_HINT_TAGS = ["current-task", "suggested-response"] as const;
+const REFLECTOR_UNSOLICITED_TAGS = [...RETIRED_HINT_TAGS, "thread-title"] as const;
+
 /**
- * Parse XML tags from observer/reflector output.
- * Extracts content from <observations>, <current-task>, and <suggested-response> tags.
+ * Remove standalone unsolicited XML sections: an opening tag at the start of a line
+ * through its matching closing tag at the end of a line. Inline literals quoted inside
+ * observation text (for example a bullet naming the literal XML) are preserved.
  */
-export function parseMemorySectionXml(content: string): ParsedMemorySection {
+function stripUnsolicitedSections(content: string, tags: readonly string[]): string {
+  let stripped = content;
+  for (const tag of tags) {
+    const section = new RegExp(
+      `^[ \\t]*<${tag}>(?:[^\\r\\n]*?<\\/${tag}>[ \\t]*(?:\\r?\\n|$)|[\\s\\S]*?^[ \\t]*<\\/${tag}>[ \\t]*(?:\\r?\\n|$))`,
+      "gim",
+    );
+    stripped = stripped.replace(section, "");
+  }
+  return stripped;
+}
+
+/**
+ * Parse XML tags from observer output.
+ * Extracts content from <observations> and <thread-title> tags, ignoring retired hints.
+ */
+export function parseMemorySectionXml(rawContent: string): ParsedMemorySection {
+  const content = stripUnsolicitedSections(rawContent, RETIRED_HINT_TAGS);
   const result: ParsedMemorySection = {
     observations: "",
-    currentTask: "",
-    suggestedResponse: "",
     threadTitle: "",
   };
 
@@ -47,26 +64,6 @@ export function parseMemorySectionXml(content: string): ParsedMemorySection {
     // Fallback: if no XML tags, extract list items from raw content
     // This handles cases where the LLM doesn't follow the XML format exactly
     result.observations = extractListItemsOnly(content);
-  }
-
-  // Extract <current-task> content (first match only)
-  // Same opening/closing rules as <observations> above
-  const currentTaskMatch = content.match(
-    /^[ \t]*<current-task>(?:([^\r\n]*?)<\/current-task>[ \t]*$|([\s\S]*?)^[ \t]*<\/current-task>)/im,
-  );
-  const currentTask = currentTaskMatch?.[1] ?? currentTaskMatch?.[2];
-  if (currentTask) {
-    result.currentTask = currentTask.trim();
-  }
-
-  // Extract <suggested-response> content (first match only)
-  // Same opening/closing rules as <observations> above
-  const suggestedResponseMatch = content.match(
-    /^[ \t]*<suggested-response>(?:([^\r\n]*?)<\/suggested-response>[ \t]*$|([\s\S]*?)^[ \t]*<\/suggested-response>)/im,
-  );
-  const suggestedResponse = suggestedResponseMatch?.[1] ?? suggestedResponseMatch?.[2];
-  if (suggestedResponse) {
-    result.suggestedResponse = suggestedResponse.trim();
   }
 
   // Extract <thread-title> content (first match only)
@@ -428,42 +425,6 @@ export function describeDegenerateOutput(text: string, snippetChars = 400): stri
 }
 
 /**
- * Check if observations contain a Current Task section.
- * Supports both XML format and legacy markdown format.
- */
-export function hasCurrentTaskSection(observations: string): boolean {
-  // Check for XML format first
-  if (/<current-task>/i.test(observations)) {
-    return true;
-  }
-
-  // Legacy markdown patterns
-  const currentTaskPatterns = [
-    /\*\*Current Task:?\*\*/i,
-    /^Current Task:/im,
-    /\*\*Current Task\*\*:/i,
-    /## Current Task/i,
-  ];
-
-  return currentTaskPatterns.some((pattern) => pattern.test(observations));
-}
-
-/**
- * Extract the Current Task content from observations.
- */
-export function extractCurrentTask(observations: string): string | null {
-  const openTag = "<current-task>";
-  const closeTag = "</current-task>";
-  const startIdx = observations.toLowerCase().indexOf(openTag);
-  if (startIdx === -1) return null;
-  const contentStart = startIdx + openTag.length;
-  const endIdx = observations.toLowerCase().indexOf(closeTag, contentStart);
-  if (endIdx === -1) return null;
-  const content = observations.slice(contentStart, endIdx).trim();
-  return content || null;
-}
-
-/**
  * Optimize observations for token efficiency before presenting to the Actor.
  *
  * This removes:
@@ -503,19 +464,16 @@ export function optimizeObservationsForContext(observations: string): string {
  */
 interface ParsedReflectorSection {
   observations: string;
-  currentTask: string;
-  suggestedResponse: string;
 }
 
 /**
  * Parse XML tags from reflector output.
- * Extracts content from <observations>, <current-task>, and <suggested-response> tags.
+ * Extracts only <observations>, ignoring retired hint tags and titles.
  */
-export function parseReflectorSectionXml(content: string): ParsedReflectorSection {
+export function parseReflectorSectionXml(rawContent: string): ParsedReflectorSection {
+  const content = stripUnsolicitedSections(rawContent, REFLECTOR_UNSOLICITED_TAGS);
   const result: ParsedReflectorSection = {
     observations: "",
-    currentTask: "",
-    suggestedResponse: "",
   };
 
   // Extract <observations> content (supports multiple blocks)
@@ -532,20 +490,6 @@ export function parseReflectorSectionXml(content: string): ParsedReflectorSectio
     // Fallback: if no XML tags, try extracting list items first, then fall back to full content
     const listItems = extractReflectorListItems(content);
     result.observations = listItems || content.trim();
-  }
-
-  // Extract <current-task> content (first match only)
-  const currentTaskMatch = content.match(/<current-task>([\s\S]*?)<\/current-task>/i);
-  if (currentTaskMatch?.[1]) {
-    result.currentTask = currentTaskMatch[1].trim();
-  }
-
-  // Extract <suggested-response> content (first match only)
-  const suggestedResponseMatch = content.match(
-    /<suggested-response>([\s\S]*?)<\/suggested-response>/i,
-  );
-  if (suggestedResponseMatch?.[1]) {
-    result.suggestedResponse = suggestedResponseMatch[1].trim();
   }
 
   return result;

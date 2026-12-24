@@ -13,6 +13,7 @@ import {
   assistantText,
   config,
   contextMessages,
+  enableOM,
   fakeModel,
   fakeRegistry,
   makeHost,
@@ -26,22 +27,22 @@ import {
 
 /** Parity with Mastra Code's OM configuration (@mastra/code-sdk 1.18.0, memory.ts). */
 describe("Mastra Code parity", () => {
-  it("observer prompt carries the extractor sections Mastra Code composes", () => {
+  it("observer asks only for a thread title; reflector requests no extractors", () => {
     const observer = buildObserverSystemPrompt(PI_OBSERVER_INSTRUCTION);
     expect(observer).toContain("Additional optional XML sections:");
-    expect(observer).toContain("<current-task>");
-    expect(observer).toContain(
-      "If the agent started doing something without user approval, note that it's off-task.",
-    );
-    expect(observer).toContain("<suggested-response>");
     expect(observer).toContain("<thread-title>");
+    expect(observer).not.toContain("<current-task>");
+    expect(observer).not.toContain("<suggested-response>");
     const reflector = buildReflectorSystemPrompt();
-    expect(reflector).toContain("<current-task>");
     expect(reflector).not.toContain("<thread-title>");
+    expect(reflector).not.toContain("<current-task>");
+    expect(reflector).not.toContain("<suggested-response>");
+    expect(reflector).not.toContain("Additional optional XML sections:");
   });
 
   it("temporalMarkers: a user message after a 10+ minute gap gets a stable system-reminder", () => {
     const session = newSession();
+    enableOM(session);
     const registry = fakeRegistry();
     const host = makeHost(session, registry);
     const om = new SessionOM(session.getSessionId(), config());
@@ -75,6 +76,7 @@ describe("Mastra Code parity", () => {
     const titled = `${OBSERVATION_RESPONSE}\n\n<thread-title>Auth bug fix</thread-title>`;
     for (const preset of [undefined, "My own name"]) {
       const session = newSession();
+      enableOM(session);
       const registry = fakeRegistry();
       registry.respond = () => titled;
       let name = preset;
@@ -96,6 +98,7 @@ describe("Mastra Code parity", () => {
 
   it("reflection keeps observation-group provenance for recall", async () => {
     const session = newSession();
+    enableOM(session);
     const registry = fakeRegistry();
     const big = `<observations>\nDate: Nov 11, 2026\n${Array.from({ length: 600 }, (_, i) => `* 🟡 (10:${String(i % 60).padStart(2, "0")}) Agent learned fact ${i}: ${words(8)}`).join("\n")}\n</observations>`;
     registry.respond = (context) =>
@@ -177,6 +180,7 @@ describe("Mastra Code parity", () => {
 
   it("PI_OM_MODEL goes first, and a fallback away from it is visible", async () => {
     const session = newSession();
+    enableOM(session);
     const registry = fakeRegistry([
       "huggingface/deepseek-ai/DeepSeek-V4-Flash",
       "openai-codex/gpt-6-luna",
@@ -200,17 +204,15 @@ describe("Mastra Code parity", () => {
     expect(om.snapshot(host).lastFailover).toBeDefined();
   });
 
-  it("reflector user message carries prior values and output sections (sync) or neither (buffered)", async () => {
+  it("reflector asks only for observations in sync and buffered paths", async () => {
     const { buildReflectorUserMessage } = await import("../reflector.js");
-    const sync = buildReflectorUserMessage("* 🔴 (10:00) x", 1, { priorCurrentTask: "Primary: y" });
-    expect(sync).toContain(
-      "## Prior Extracted Values\n\n<current-task>\nPrimary: y\n</current-task>",
-    );
-    expect(sync).toContain("## Additional Output Sections");
-    const buffered = buildReflectorUserMessage("* 🔴 (10:00) x", 1, {
-      buffered: true,
-      priorCurrentTask: "Primary: y",
-    });
+    const sync = buildReflectorUserMessage("* 🔴 (10:00) x", 1);
+    expect(sync).not.toContain("Prior Extracted Values");
+    expect(sync).not.toContain("Additional Output Sections");
+    expect(sync).not.toContain("current-task");
+    expect(sync).not.toContain("suggested-response");
+    expect(sync).not.toContain("Output <observations> every time.");
+    const buffered = buildReflectorUserMessage("* 🔴 (10:00) x", 1, { buffered: true });
     expect(buffered).not.toContain("Prior Extracted Values");
     expect(buffered).not.toContain("Additional Output Sections");
     expect(buffered).toMatch(/Output <observations> every time\.$/);

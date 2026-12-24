@@ -12,6 +12,7 @@ import {
   config,
   contextMessages,
   deferred,
+  enableOM,
   type FakeRegistry,
   fakeModel,
   fakeRegistry,
@@ -44,6 +45,7 @@ describe("SessionOM", () => {
 
   beforeEach(() => {
     session = newSession();
+    enableOM(session);
     registry = fakeRegistry();
     host = makeHost(session, registry);
     om = new SessionOM(session.getSessionId(), config());
@@ -53,20 +55,40 @@ describe("SessionOM", () => {
 
   it("never waits on the observer below blockAfter, even when it hangs (P1)", async () => {
     const hang = deferred<string>();
-    registry.respond = () => hang.promise;
-    let worst = 0;
+    let observerEntered = false;
+    let observerResolved = false;
+    void hang.promise.then(() => {
+      observerResolved = true;
+    });
+    registry.respond = () => {
+      observerEntered = true;
+      return hang.promise;
+    };
     for (let step = 0; step < 9; step += 1) {
-      const started = performance.now();
       await toolStep(om, session, host, 6_000);
-      worst = Math.max(worst, performance.now() - started);
     }
+    expect(observerEntered).toBe(true);
+    expect(observerResolved).toBe(false);
+    const callsWhileHanging = registry.calls.length;
     const snapshot = om.snapshot(host);
     expect(snapshot.status.pendingTokens).toBeGreaterThan(50_000);
     expect(snapshot.status.mustBlock).toBe(false);
     expect(snapshot.bufferInFlight).toBe(true);
-    expect(worst).toBeLessThan(250); // token counting only; no model call on the critical path
+    // Subsequent provider requests complete while the observer call is still unresolved.
+    const first = await request(om, session, host);
+    const second = await request(om, session, host);
+    expect(first.length).toBeGreaterThan(0);
+    expect(second.length).toBeGreaterThan(0);
+    expect(observerEntered).toBe(true);
+    expect(observerResolved).toBe(false);
+    expect(registry.calls.length).toBe(callsWhileHanging);
+    expect(om.snapshot(host).bufferInFlight).toBe(true);
+    expect(om.snapshot(host).status.pendingTokens).toBeGreaterThan(50_000);
+    expect(om.snapshot(host).status.mustBlock).toBe(false);
     hang.resolve(OBSERVATION_RESPONSE);
     await om.settled();
+    expect(observerResolved).toBe(true);
+    expect(om.snapshot(host).bufferInFlight).toBe(false);
   });
 
   it("buffers in the background and activates in the band with context edits (P3)", async () => {
@@ -140,11 +162,10 @@ describe("SessionOM", () => {
     om.startRun(host);
     const before = contextMessages(session).length;
     const sent = await request(om, session, host);
-    // continuation reminder + fewer raw messages
-    expect((sent[0] as { content?: unknown }).content).toEqual(
-      expect.stringContaining("system-reminder"),
-    );
-    expect(sent.length - 1).toBeLessThan(before);
+    // no synthetic continuation reminder; activation still omits covered raw messages
+    expect(JSON.stringify(sent)).not.toContain("Please continue naturally");
+    expect(JSON.stringify(sent)).not.toContain("suggested response");
+    expect(sent.length).toBeLessThan(before);
     expect(om.events.some((e) => e.kind === "activate" && e.detail?.includes("ttl"))).toBe(true);
   });
 
@@ -274,6 +295,6 @@ describe("SessionOM", () => {
     off.startRun(offHost);
     await request(off, session, offHost);
     expect(offRegistry.calls).toHaveLength(0);
-    expect(offHost.statuses.at(-1)).toMatch(/paused · no observer model/);
+    expect(offHost.statuses.at(-1)).toMatch(/off · no observer model/);
   });
 });

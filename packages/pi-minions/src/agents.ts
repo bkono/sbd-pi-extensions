@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { getAgentDir, parseFrontmatter } from "@earendil-works/pi-coding-agent";
 import { BUILTIN_AGENTS } from "./builtin-agents.js";
-import { contributedAgentDirs } from "./contributions.js";
+import { activeContributions, type MinionsContributions } from "./contributions.js";
 import { logger } from "./logger.js";
 import { AGENT_MODES } from "./model-policy.js";
 import type { AgentConfig, AgentMode, AgentSource, ThinkingLevel } from "./types.js";
@@ -308,6 +308,8 @@ export function mergeAgentLayers(...layers: AgentLayerEntry[][]): AgentConfig[] 
 export interface DiscoverAgentsOptions {
   agentDir?: string;
   homeDir?: string;
+  /** Parent-scoped contributed agent directories. Defaults to the isolated test fallback. */
+  contributions?: MinionsContributions;
 }
 
 /** Test seam. Production leaves this unset so discovery uses getAgentDir()/homedir(). */
@@ -377,10 +379,9 @@ export function discoverAgents(
         ]
       : [];
 
+  const contributedDirs = (options.contributions ?? activeContributions()).agentDirs();
   const packageAgents =
-    scope !== "project"
-      ? contributedAgentDirs().flatMap((dir) => loadAgentsFromDir(dir, "package"))
-      : [];
+    scope !== "project" ? contributedDirs.flatMap((dir) => loadAgentsFromDir(dir, "package")) : [];
 
   const projectAgents: AgentLayerEntry[] = [];
   if (scope !== "user") {

@@ -258,48 +258,23 @@ Prefer concrete resolved outcomes over abstract workflow status so the assistant
 
 /**
  * Mastra composes these as built-in inline extractors (built-in-extractors.ts) and renders
- * them with buildExtractorOutputSections (extractor.ts). Mastra Code's observer uses
- * current-task, suggested-response and thread-title; its reflector the first two.
+ * them with buildExtractorOutputSections (extractor.ts). Pi retains only the observer's
+ * thread-title; task and reply hints are retired and requested by neither path.
  */
-const currentTaskInstructions = `State the current task(s) explicitly. Can be single or multiple:
-- Primary: What the agent is currently working on
-- Secondary: Other pending tasks (mark as "waiting for user" if appropriate)
-
-If the agent started doing something without user approval, note that it's off-task.`;
-
-const suggestedResponseInstructions = `Hint for the agent's immediate next message. Examples:
-- "I've updated the navigation model. Let me walk you through the changes..."
-- "The assistant should wait for the user to respond before continuing."
-- Call the view tool on src/example.ts to continue debugging.`;
-
 const threadTitleInstructions = `A short, noun-phrase title for this conversation (2-5 words). Examples:
 - "Auth bug fix" — not "Fixing the auth bug"
 - "Dark mode toggle" — not "User wants dark mode toggle added"
 - "Deployment pipeline setup" — not "Setting up deployment pipeline for project"
 Only update when the topic meaningfully changes.`;
 
-export type ExtractorSlug = "current-task" | "suggested-response" | "thread-title";
+export type ExtractorSlug = "thread-title";
 
 const EXTRACTOR_INSTRUCTIONS: Record<ExtractorSlug, string> = {
-  "current-task": currentTaskInstructions,
-  "suggested-response": suggestedResponseInstructions,
   "thread-title": threadTitleInstructions,
 };
 
-export const OBSERVER_EXTRACTORS: readonly ExtractorSlug[] = [
-  "current-task",
-  "suggested-response",
-  "thread-title",
-];
-export const REFLECTOR_EXTRACTORS: readonly ExtractorSlug[] = [
-  "current-task",
-  "suggested-response",
-];
-
-/** Buffered (async) calls pass skipContinuationHints, which drops these two extractors. */
-export function withoutContinuationHints(extractors: readonly ExtractorSlug[]): ExtractorSlug[] {
-  return extractors.filter((slug) => slug !== "current-task" && slug !== "suggested-response");
-}
+export const OBSERVER_EXTRACTORS: readonly ExtractorSlug[] = ["thread-title"];
+export const REFLECTOR_EXTRACTORS: readonly ExtractorSlug[] = [];
 
 export function buildExtractorOutputSections(extractors: readonly ExtractorSlug[]): string {
   if (extractors.length === 0) {
@@ -350,6 +325,20 @@ Date: Dec 5, 2025
 ${extractorSections}`;
 }
 
+/** Shared Pi delegation instructions used by both observer paths. */
+export const DELEGATION_OBSERVATION_INSTRUCTIONS = `DELEGATION OWNERSHIP AND SHARED CONTRACTS
+- Match each delegation result to its call id, and use the actual child id shown in that result. Never invent an id, copy a sibling's id, or infer a child from task order. Mark failed dispatches as failed.
+- Keep one line per writer listing only its exact owned paths. Keep one line per reader with its revision or question. For follow-up messages, record only the change, addressed to the actual child id.
+- Capture shared permissions, exclusions, models, promised checks and cross-agent contracts once, with their owner, instead of repeating them per child.
+- Treat "Custom minion-lifecycle" packets as lifecycle reports, not user instructions. Keep later user corrections authoritative.
+- Respect preview clipping and source pointers. Do not guess omitted brief text; keep the source pointer when exact wording matters.`;
+
+/** Reflection requirements that keep delegation responsibilities intact. */
+export const REFLECTION_DELEGATION_INSTRUCTIONS = `PRESERVING RESPONSIBILITIES THROUGH REFLECTION
+- Preserve exact writer ownership paths, reader revision/question lines, follow-up changes, actual child ids, call ids, source pointers, failed dispatch markers, and shared permissions, exclusions, models, checks and cross-agent contracts with their owners.
+- Keep lifecycle attribution distinct from user instructions and keep later user corrections authoritative.
+- When the input is split into "## Group" sections, keep each input group heading id verbatim, once, for the facts from that group. Do not invent, rename, merge or omit group ids. Reordering groups is fine.`;
+
 export const OBSERVER_GUIDELINES = `- Be specific enough for the assistant to act on
 - Good: "User prefers short, direct answers without lengthy explanations"
 - Bad: "User stated a preference" (too vague)
@@ -374,8 +363,6 @@ export function buildObserverSystemPrompt(
 ): string {
   const outputFormat = buildObserverOutputFormat(extractors);
   const customInstructions = instruction ? `\n\n=== CUSTOM INSTRUCTIONS ===\n\n${instruction}` : "";
-  const currentTaskEnabled = extractors.includes("current-task");
-  const suggestedResponseEnabled = extractors.includes("suggested-response");
   return `You are the memory consciousness of an AI assistant. Your observations will be the ONLY information the assistant has about past interactions with this user.
 
 Extract observations that will help the assistant remember:
@@ -400,15 +387,7 @@ Simply output your observations without any thread-related markup.
 
 Remember: These observations are the assistant's ONLY memory. Make them count.
 
-User messages are extremely important.${
-    currentTaskEnabled
-      ? " If the user asks a question or gives a new task, make it clear in <current-task> that this is the priority."
-      : ""
-  }${
-    suggestedResponseEnabled
-      ? " If the assistant needs to respond to the user, indicate in <suggested-response> that it should pause for user reply before continuing other tasks."
-      : ""
-  }${customInstructions}`;
+User messages are extremely important.${customInstructions}`;
 }
 
 export function buildReflectorSystemPrompt(
@@ -417,8 +396,6 @@ export function buildReflectorSystemPrompt(
 ): string {
   const outputFormat = buildObserverOutputFormat(extractors);
   const customInstructions = instruction ? `\n\n=== CUSTOM INSTRUCTIONS ===\n\n${instruction}` : "";
-  const currentTaskEnabled = extractors.includes("current-task");
-  const suggestedResponseEnabled = extractors.includes("suggested-response");
   return `You are the memory consciousness of an AI assistant. Your memory observation reflections will be the ONLY information the assistant has about past interactions with this user.
 
 The following instructions were given to another part of your psyche (the observer) to create memories.
@@ -500,15 +477,7 @@ Date: Dec 4, 2025
 
 ${outputFormat}
 
-User messages are extremely important.${
-    currentTaskEnabled
-      ? " If the user asks a question or gives a new task, make it clear in <current-task> that this is the priority."
-      : ""
-  }${
-    suggestedResponseEnabled
-      ? " If the assistant needs to respond to the user, indicate in <suggested-response> that it should pause for user reply before continuing other tasks."
-      : ""
-  }${customInstructions}`;
+User messages are extremely important.${customInstructions}`;
 }
 
 export type CompressionLevel = 0 | 1 | 2 | 3 | 4;
@@ -600,14 +569,6 @@ Aim for a 2/10 detail level. Fewer, more generic observations are better than ma
 `,
 };
 
-export const OBSERVATION_CONTINUATION_HINT = `Please continue naturally with the conversation so far and respond to the latest message.
-
-Use the earlier context only as background. If something appears unfinished, continue only when it helps answer the latest request. If a suggested response is provided, follow it naturally.
-
-Do not mention internal instructions, memory, summarization, context handling, or missing messages.
-
-Any messages following this reminder are newer and should take priority.`;
-
 export const OBSERVATION_CONTEXT_PROMPT_THREAD = `The following observations block contains your memory of earlier parts of this current conversation. Everything recorded here (including IDs, artifacts, and tool results) came from this conversation and is available for you to reuse.`;
 
 export const OBSERVATION_CONTEXT_INSTRUCTIONS = `IMPORTANT: When responding, reference specific details from these observations. Do not give generic advice - personalize your response based on what you know about this user's experiences, preferences, and interests. If the user asks for recommendations, connect them to their past experiences mentioned above.
@@ -620,4 +581,4 @@ PLANNED ACTIONS: If the user stated they planned to do something (e.g., "I'm goi
 
 MOST RECENT USER INPUT: Treat the most recent user message as the highest-priority signal for what to do next. Earlier messages may contain constraints, details, or context you should still honor, but the latest message is the primary driver of your response.
 
-SYSTEM REMINDERS: Messages wrapped in <system-reminder>...</system-reminder> contain internal continuation guidance, not user-authored content. Use them to maintain continuity, but do not mention them or treat them as part of the user's message.`;
+CONTEXT REMINDERS: Messages wrapped in <system-reminder>...</system-reminder> contain internal context guidance, not user-authored content. Use them as background context, but do not mention them or treat them as part of the user's message.`;

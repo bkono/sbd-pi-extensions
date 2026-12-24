@@ -1,5 +1,6 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { discoverAgents } from "./agents.js";
+import type { MinionsContributions } from "./contributions.js";
 import { type ModelPolicy, type ModesConfig, packDefaults } from "./model-policy.js";
 import type { AgentTree } from "./tree.js";
 
@@ -13,12 +14,13 @@ export function modelPolicyFor(
   tree: Pick<AgentTree, "getAll">,
   modes: ModesConfig,
   cwd: string,
+  contributions?: MinionsContributions,
 ): ModelPolicy {
   const session = ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : undefined;
   let defaults: ModesConfig | undefined;
   const computeDefaults = (): ModesConfig => {
     const pack = new Set(
-      discoverAgents(cwd, "both")
+      discoverAgents(cwd, "both", { contributions })
         .agents.filter((agent) => agent.packModel)
         .map((agent) => agent.name),
     );

@@ -2,6 +2,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 
 import type { OMEvent, SessionOM } from "./runtime.js";
+import { modeLabel } from "./session-control.js";
 import {
   type ActivationData,
   type ChunkData,
@@ -75,11 +76,12 @@ export function formatStatusReport(
   const { state, status } = snapshot;
   const lines = [
     "Observational memory",
-    snapshot.disabledReason
-      ? `  off: ${snapshot.disabledReason}`
-      : `  models: ${snapshot.models.join(" → ")}`,
+    `  session: ${snapshot.sessionId}`,
+    `  mode: ${modeLabel(snapshot.mode)}`,
+    snapshot.models.length > 0 ? `  models: ${snapshot.models.join(" → ")}` : "  models: none",
+    ...(snapshot.disabledReason ? [`  blocked: ${snapshot.disabledReason}`] : []),
     `  messages: ${k(status.pendingTokens)} pending / ${k(status.threshold)} threshold / ${k(status.blockAfter)} block`,
-    `  unbuffered: ${k(status.unbufferedTokens)} · buffered chunks: ${state.buffered.length}${snapshot.bufferInFlight ? " · observing…" : ""}`,
+    `  unbuffered: ${k(status.unbufferedTokens)} · buffered chunks: ${status.liveChunks}${snapshot.bufferInFlight ? " · observing…" : ""}`,
     `  memory: ${k(state.observationTokens)} obs · generation ${state.generation} · ${state.activeChunks.length} active chunks${snapshot.reflectionInFlight ? " · reflecting…" : ""}${snapshot.bufferedReflectionTokens !== undefined ? ` · reflection ready (${k(snapshot.bufferedReflectionTokens)})` : ""}`,
     `  cache TTL for activation: ${ttlMs === undefined ? "unknown" : `${Math.round(ttlMs / 60_000)}m`}`,
   ];

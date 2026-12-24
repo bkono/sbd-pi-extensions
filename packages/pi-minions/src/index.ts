@@ -114,7 +114,7 @@ export default function (pi: ExtensionAPI): void {
     packets.enqueue(event);
   });
 
-  connectContributions(pi, {
+  const contributions = connectContributions(pi, {
     liveOrchestrated: () => tree.getLive().filter((node) => node.kind === "orchestrated").length,
   });
 
@@ -140,7 +140,7 @@ export default function (pi: ExtensionAPI): void {
     parameters: SpawnToolParams,
     execute: (...args) => {
       if (!subsessionManager) throw new Error("SubsessionManager not initialized");
-      return spawn(tree, pi, subsessionManager)(...args);
+      return spawn(tree, pi, subsessionManager, contributions)(...args);
     },
     renderCall,
     renderResult,
@@ -176,6 +176,7 @@ export default function (pi: ExtensionAPI): void {
         groups,
         mailbox,
         overlaps,
+        contributions,
         onLifecycle: (event) => eventBus.emit(ORCHESTRATION_LIFECYCLE_CHANNEL, event),
       })(...args);
       return result;
@@ -191,7 +192,7 @@ export default function (pi: ExtensionAPI): void {
     description: "List available agents for spawn and orchestrate.",
     promptSnippet: "List available agents for spawn and orchestrate",
     parameters: ListAgentsParams,
-    execute: listAgents(),
+    execute: listAgents(contributions),
   });
 
   pi.registerTool({
@@ -233,7 +234,7 @@ export default function (pi: ExtensionAPI): void {
     description: "List available agent types for spawn and orchestrate.",
     promptSnippet: "List available minion types",
     parameters: ListAgentsParams,
-    execute: listAgents(),
+    execute: listAgents(contributions),
   });
 
   pi.registerTool({
@@ -287,7 +288,7 @@ export default function (pi: ExtensionAPI): void {
 
   pi.registerCommand("minions", {
     description: "Manage minions: /minions [help] for more information",
-    handler: (args, ctx) => createMinionsHandler(tree, eventBus)(args, ctx),
+    handler: (args, ctx) => createMinionsHandler(tree, eventBus, contributions)(args, ctx),
   });
 
   pi.registerCommand("halt", {
@@ -328,7 +329,9 @@ export default function (pi: ExtensionAPI): void {
     cachedUi = ctx.ui;
 
     const parentSessionPath = ctx.sessionManager?.getSessionFile() ?? getTempSessionPath(ctx.cwd);
-    const manager = new SubsessionManager(ctx.cwd, parentSessionPath, eventBus);
+    const manager = new SubsessionManager(ctx.cwd, parentSessionPath, eventBus, {
+      contributions,
+    });
     subsessionManager = manager;
 
     tree = new AgentTree();

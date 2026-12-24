@@ -7,20 +7,25 @@ import {
   sanitizeActivityText,
 } from "../activity.js";
 import { requireAgent } from "../agents.js";
-import { contributedToolsFor } from "../contributions.js";
+import { type MinionsContributions, resolveParentRecallGrant } from "../contributions.js";
 import { logger } from "../logger.js";
 import { defaultMinionTemplate } from "../minions.js";
 import { modelPolicyFor } from "../model-context.js";
 import { type ModesConfig, selectModel } from "../model-policy.js";
 import { runMinionSession } from "../spawn.js";
 import type { SubsessionManager } from "../subsessions/manager.js";
+import type { ParentToolRef } from "../subsessions/types.js";
 import type { BatchMinionItem } from "../tools/spawn.js";
 import type { AgentTree } from "../tree.js";
 import type { AgentConfig, SpawnResult } from "../types.js";
 import type { BatchCoordinator } from "./batch.js";
 
-function resolveAgentConfig(agentName: string, cwd: string): AgentConfig {
-  return requireAgent(agentName, cwd);
+function resolveAgentConfig(
+  agentName: string,
+  cwd: string,
+  contributions: MinionsContributions,
+): AgentConfig {
+  return requireAgent(agentName, cwd, { contributions });
 }
 
 function formatModelReference(model: Model<Api>): string {
@@ -69,7 +74,7 @@ function resolveModelReference(
 }
 
 export async function runSingleMinion(opts: {
-  spec: { task: string; agent?: string; model?: string };
+  spec: { task: string; agent?: string; model?: string; observationGroups?: string[] };
   m: BatchMinionItem;
   isSingleMinion: boolean;
   toolCallId: string;
@@ -80,9 +85,10 @@ export async function runSingleMinion(opts: {
     toolSync: { enabled: boolean; maxWait: number };
     modes: ModesConfig;
   };
-  parentToolNames: string[];
+  parentToolNames: readonly ParentToolRef[];
   subsessionManager: SubsessionManager;
   coordinator: BatchCoordinator;
+  contributions: MinionsContributions;
 }): Promise<{
   success: boolean;
   result?: SpawnResult;
@@ -100,17 +106,19 @@ export async function runSingleMinion(opts: {
     parentToolNames,
     subsessionManager,
     coordinator,
+    contributions,
   } = opts;
 
+  let disposeParentRecall: (() => Promise<void>) | undefined;
   try {
     const config = spec.agent
-      ? resolveAgentConfig(spec.agent, ctx.cwd)
+      ? resolveAgentConfig(spec.agent, ctx.cwd, contributions)
       : defaultMinionTemplate(m.name, { model: spec.model });
 
     const selection = selectModel(
       spec.model,
       config,
-      modelPolicyFor(ctx, tree, piConfig.modes, ctx.cwd),
+      modelPolicyFor(ctx, tree, piConfig.modes, ctx.cwd, contributions),
     );
     if ("reject" in selection) throw new Error(selection.reject);
     if (selection.ignored)
@@ -119,7 +127,19 @@ export async function runSingleMinion(opts: {
     if (selection.ref && selectedModel) {
       m.model = formatModelReference(selectedModel);
     }
-    const agentTools = spec.agent ? contributedToolsFor(config.name) : [];
+    const agentTools = spec.agent ? contributions.toolsFor(config.name) : [];
+    const parentRecall = resolveParentRecallGrant(contributions, {
+      parent: ctx,
+      child: {
+        id: m.id,
+        name: m.name,
+        task: spec.task,
+        agent: spec.agent,
+        kind: "spawn",
+      },
+      observationGroups: spec.observationGroups ?? [],
+    });
+    disposeParentRecall = parentRecall.dispose;
 
     const bound = bindTreeActivity(tree, m.id);
     let narrativeTail = "";
@@ -142,8 +162,12 @@ export async function runSingleMinion(opts: {
         spawnedBy: toolCallId,
         parentSessionPath: ctx.sessionManager?.getSessionFile() ?? undefined,
         parentToolNames,
-        customTools: agentTools,
-        extraTools: agentTools.map((tool) => tool.name),
+        customTools: [...agentTools, ...parentRecall.tools],
+        extraTools: [
+          ...agentTools.map((tool) => tool.name),
+          ...parentRecall.tools.map((t) => t.name),
+        ],
+        onDispose: disposeParentRecall,
         toolSyncEnabled: piConfig.toolSync.enabled,
         toolSyncMaxWait: piConfig.toolSync.maxWait * 1000,
         tree,
@@ -173,6 +197,7 @@ export async function runSingleMinion(opts: {
       });
     } finally {
       unsubActivity();
+      await disposeParentRecall?.();
     }
 
     const resultStatus = result.status ?? (result.exitCode === 0 ? "completed" : "failed");
@@ -194,6 +219,7 @@ export async function runSingleMinion(opts: {
 
     return { success: result.exitCode === 0, result };
   } catch (err) {
+    await disposeParentRecall?.();
     const msg = err instanceof Error ? err.message : String(err);
     m.status = "failed";
     m.finalOutput = msg;

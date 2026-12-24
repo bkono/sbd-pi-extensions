@@ -3,7 +3,9 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import { completeWithFailover, type ModelAccess, modelLabel } from "./models.js";
 import { countTokens } from "./tokens.js";
 import {
+  neutralizeObservationGroupDelimiters,
   reconcileObservationGroupsFromReflection,
+  renderObservationGroupsForReflection,
   stripObservationGroups,
 } from "./upstream/observation-groups";
 import {
@@ -13,63 +15,47 @@ import {
   validateCompression,
 } from "./upstream/parse";
 import {
-  buildExtractorOutputSections,
   buildReflectorSystemPrompt,
   COMPRESSION_GUIDANCE,
   type CompressionLevel,
-  type ExtractorSlug,
   MAX_COMPRESSION_LEVEL,
-  REFLECTOR_EXTRACTORS,
-  withoutContinuationHints,
+  REFLECTION_DELEGATION_INSTRUCTIONS,
 } from "./upstream/prompts";
 
 /** Mastra starts non-Gemini reflectors at compression level 1 (getCompressionStartLevel). */
 export const REFLECTION_START_LEVEL: CompressionLevel = 1;
 
+/** Pi-specific reflector instruction; shares responsibility and group-heading rules across folds. */
+export const PI_REFLECTOR_INSTRUCTION = REFLECTION_DELEGATION_INSTRUCTIONS;
+
 export interface ReflectOutput {
   observations: string;
   observationTokens: number;
-  currentTask?: string;
-  suggestedResponse?: string;
   model: string;
   level: CompressionLevel;
   failures: string[];
 }
 
-/** Mastra buildReflectorPrompt with the extractors Mastra Code composes. */
+/** Mastra buildReflectorPrompt with only the observations and compression guidance. */
 export function buildReflectorUserMessage(
   observations: string,
   level: CompressionLevel,
-  options: { buffered?: boolean; priorCurrentTask?: string; priorSuggestedResponse?: string } = {},
+  options: { buffered?: boolean } = {},
 ): string {
+  const rendered =
+    renderObservationGroupsForReflection(observations, { includeReflectionKind: true }) ??
+    stripObservationGroups(observations);
   let prompt = `## OBSERVATIONS TO REFLECT ON
 
-${stripObservationGroups(observations)}
+${rendered}
 
 ---
 
 Please analyze these observations and produce a refined, condensed version that will become the assistant's entire memory going forward.`;
   const guidance = COMPRESSION_GUIDANCE[level];
   if (guidance) prompt += `\n\n${guidance}`;
-  const extractors = reflectorExtractors(options.buffered);
-  const values: Partial<Record<ExtractorSlug, string | undefined>> = {
-    "current-task": options.priorCurrentTask,
-    "suggested-response": options.priorSuggestedResponse,
-  };
-  const priorLines = extractors
-    .map((slug) => (values[slug] ? `<${slug}>\n${values[slug]}\n</${slug}>` : undefined))
-    .filter((line): line is string => Boolean(line));
-  if (priorLines.length > 0) {
-    prompt += `\n\n## Prior Extracted Values\n\n${priorLines.join("\n\n")}\n\nUse these as carry-forward hints, then update them only when the observations justify a change.`;
-  }
-  const sections = buildExtractorOutputSections(extractors);
-  if (sections) prompt += `\n\n## Additional Output Sections\n\n${sections}`;
-  if (options.buffered) prompt += `\n\nOutput <observations> every time.`;
+  if (options.buffered) prompt += "\n\nOutput <observations> every time.";
   return prompt;
-}
-
-function reflectorExtractors(buffered?: boolean): readonly ExtractorSlug[] {
-  return buffered ? withoutContinuationHints(REFLECTOR_EXTRACTORS) : REFLECTOR_EXTRACTORS;
 }
 
 /**
@@ -86,11 +72,9 @@ export async function reflect(
     signal?: AbortSignal;
     timeoutMs: number;
     buffered?: boolean;
-    priorCurrentTask?: string;
-    priorSuggestedResponse?: string;
   },
 ): Promise<ReflectOutput> {
-  const systemPrompt = buildReflectorSystemPrompt(undefined, reflectorExtractors(options.buffered));
+  const systemPrompt = buildReflectorSystemPrompt(PI_REFLECTOR_INSTRUCTION);
   const maxLevel = Math.min(MAX_COMPRESSION_LEVEL, REFLECTION_START_LEVEL + 3) as CompressionLevel;
   let best: ReflectOutput | undefined;
   for (let level = REFLECTION_START_LEVEL; level <= maxLevel; level += 1) {
@@ -115,13 +99,12 @@ export async function reflect(
     // Mastra parseReflectorOutput: keep observation-group provenance (ids and source
     // ranges) so recall still reaches the raw messages behind reflected memory.
     const reflected =
-      reconcileObservationGroupsFromReflection(sanitized, observations) ?? sanitized;
+      reconcileObservationGroupsFromReflection(sanitized, observations) ??
+      neutralizeObservationGroupDelimiters(sanitized);
     if (!reflected.trim()) continue;
     const output: ReflectOutput = {
       observations: reflected,
       observationTokens: countTokens(reflected),
-      currentTask: parsed.currentTask || undefined,
-      suggestedResponse: parsed.suggestedResponse || undefined,
       model: modelLabel(result.model),
       level: level as CompressionLevel,
       failures: result.failures,

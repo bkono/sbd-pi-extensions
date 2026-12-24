@@ -8,6 +8,7 @@ import { installSessionTimeout, resolveEffectiveTimeout } from "./session-timeou
 import { applyStepLimit } from "./step-limit.js";
 import { SubsessionManager } from "./subsessions/manager.js";
 import { getTempSessionPath } from "./subsessions/paths.js";
+import type { ParentToolRef } from "./subsessions/types.js";
 import type { AgentTree } from "./tree.js";
 import type { AgentConfig, AgentStatus, SpawnResult } from "./types.js";
 import { emptyUsage } from "./types.js";
@@ -82,7 +83,9 @@ export async function runMinionSession(
     customTools?: import("@earendil-works/pi-coding-agent").ToolDefinition[];
     /** Names of `customTools` to keep active past the agent's tool allowlist. */
     extraTools?: string[];
-    parentToolNames?: string[];
+    /** Task-local grant cleanup bound to this child's lifetime. */
+    onDispose?: () => void | Promise<void>;
+    parentToolNames?: readonly ParentToolRef[];
     toolSyncEnabled?: boolean;
     toolSyncMaxWait?: number;
     parentModel?: Model<Api>;
@@ -146,6 +149,7 @@ export async function runMinionSession(
       parentToolNames: opts.parentToolNames,
       // Spawn never unions orchestrated comm tools; only tools contributed for this agent.
       extraTools: opts.extraTools ?? [],
+      onDispose: opts.onDispose,
       toolSyncEnabled: opts.toolSyncEnabled,
       toolSyncMaxWait: opts.toolSyncMaxWait,
 

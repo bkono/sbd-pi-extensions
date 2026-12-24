@@ -5,6 +5,7 @@ import { type SessionBoundaryDraft, SessionManager } from "@earendil-works/pi-co
 import { type ResolvedOMConfig, resolveConfig } from "../config.js";
 import type { ModelAccess } from "../models.js";
 import type { Host, SessionOM } from "../runtime.js";
+import { controlEntry, OM_CONTROL } from "../session-control.js";
 import { countTokens } from "../tokens.js";
 
 export function config(overrides: Partial<ResolvedOMConfig> = {}): ResolvedOMConfig {
@@ -93,11 +94,25 @@ export function newSession(): SessionManager {
   return SessionManager.inMemory("/tmp/pi-om-test");
 }
 
+/** Explicit opt-in for tests that exercise active OM behavior. */
+export function enableOM(session: SessionManager, sessionId = session.getSessionId()): string {
+  return session.appendCustomEntry(OM_CONTROL, controlEntry(sessionId, true));
+}
+
 export function append(session: SessionManager, message: AgentMessage): string {
   return session.appendMessage(message as Parameters<SessionManager["appendMessage"]>[0]);
 }
 
 /** Commit boundary drafts the way Pi's `_applyBoundaryDrafts` does. */
+export function customMessage(
+  session: SessionManager,
+  customType: string,
+  text: string,
+  details?: unknown,
+): string {
+  return session.appendCustomMessageEntry(customType, text, false, details);
+}
+
 export function commit(session: SessionManager, drafts: readonly SessionBoundaryDraft[]): void {
   for (const draft of drafts) {
     if (draft.type === "custom") session.appendCustomEntry(draft.customType, draft.data);
@@ -118,15 +133,7 @@ export const OBSERVATION_RESPONSE = `<observations>
 Date: Nov 11, 2026
 * 🔴 (10:00) User asked to fix auth bug
 * 🟡 (10:01) Agent read src/auth.ts
-</observations>
-
-<current-task>
-Primary: fix auth bug
-</current-task>
-
-<suggested-response>
-Continue fixing the auth bug.
-</suggested-response>`;
+</observations>`;
 
 export interface FakeRegistry extends ModelAccess {
   calls: { model: string; system: string; user: string }[];
@@ -187,6 +194,7 @@ export function makeHost(
     registry,
     model: options.model ?? fakeModel("openai-codex", "gpt-6.1-sol"),
     branch: () => session.getBranch(),
+    entries: () => session.getEntries(),
     projection: () => session.buildSessionProjection().entries,
     isIdle: () => options.idle ?? false,
     appendEntry: (customType, data) => {

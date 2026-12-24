@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type ExtensionCommandContext, getAgentDir } from "@earendil-works/pi-coding-agent";
+import type { MinionsContributions } from "../contributions.js";
 import { modelPolicyFor } from "../model-context.js";
 import { AGENT_MODES, type ModesConfig } from "../model-policy.js";
 import type { AgentTree } from "../tree.js";
@@ -108,11 +109,12 @@ export function describePack(
   ctx: Pick<ExtensionCommandContext, "cwd" | "model" | "modelRegistry">,
   tree: Pick<AgentTree, "getAll">,
   agentDir = getAgentDir(),
+  contributions?: MinionsContributions,
 ): ModeLine[] {
   const global = readModes(settingsPath("global", ctx.cwd, agentDir));
   const project = readModes(settingsPath("project", ctx.cwd, agentDir));
   const modes = { ...global, ...project };
-  const defaults = modelPolicyFor(ctx, tree, modes, ctx.cwd).defaults?.() ?? {};
+  const defaults = modelPolicyFor(ctx, tree, modes, ctx.cwd, contributions).defaults?.() ?? {};
   const session = ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : "the session model";
   return AGENT_MODES.map((mode) => {
     const explicit = project[mode]
@@ -144,11 +146,15 @@ const USE_DEFAULT = "Unset (use the default)";
 const ALL_MODELS = "All available models…";
 
 /** `/minions modes`: pick the plan, build and fast models, as Mastra Code's model packs do. */
-export function createModesHandler(tree: Pick<AgentTree, "getAll">, agentDir?: () => string) {
+export function createModesHandler(
+  tree: Pick<AgentTree, "getAll">,
+  agentDir?: () => string,
+  contributions?: MinionsContributions,
+) {
   return async (ctx: ExtensionCommandContext): Promise<void> => {
     const dir = agentDir?.() ?? getAgentDir();
     const summary = () =>
-      describePack(ctx, tree, dir)
+      describePack(ctx, tree, dir, contributions)
         .map((line) => line.label)
         .join("\n");
     if (!ctx.hasUI) {
@@ -167,7 +173,7 @@ export function createModesHandler(tree: Pick<AgentTree, "getAll">, agentDir?: (
     const scoped = [...new Set(ctx.scopedModels.map((s) => `${s.model.provider}/${s.model.id}`))];
     const label = (ref: string, current?: string) => (ref === current ? `${ref} (current)` : ref);
     for (;;) {
-      const lines = describePack(ctx, tree, dir);
+      const lines = describePack(ctx, tree, dir, contributions);
       const pick = await ctx.ui.select("Minion model pack", [
         ...lines.map((line) => line.label),
         DONE,

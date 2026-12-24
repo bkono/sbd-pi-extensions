@@ -8,6 +8,7 @@ import type { Static } from "typebox";
 import { Type } from "typebox";
 import { discoverAgents, requireAgent } from "../agents.js";
 import { getConfig } from "../config.js";
+import { activeContributions, type MinionsContributions } from "../contributions.js";
 import { logger } from "../logger.js";
 import {
   defaultMinionTemplate,
@@ -21,12 +22,13 @@ import { BatchCoordinator, runSingleMinion } from "../spawn/index.js";
 import type { SubsessionManager } from "../subsessions/manager.js";
 import type { AgentTree } from "../tree.js";
 import type { AgentConfig, AgentStatus, UsageStats } from "../types.js";
-import { emptyUsage } from "../types.js";
+import { emptyUsage, ObservationGroupReferencesSchema, parseObservationGroups } from "../types.js";
 
 const TaskDescriptor = Type.Object({
   task: Type.String(),
   agent: Type.Optional(Type.String()),
   model: Type.Optional(Type.String()),
+  observationGroups: ObservationGroupReferencesSchema,
 });
 
 export const SpawnToolParams = Type.Object({
@@ -46,6 +48,7 @@ export const SpawnToolParams = Type.Object({
       description: "Array of task descriptors for batch spawning (use this OR task, not both)",
     }),
   ),
+  observationGroups: ObservationGroupReferencesSchema,
 });
 export type SpawnToolParams = Static<typeof SpawnToolParams>;
 
@@ -83,12 +86,16 @@ export interface SpawnToolDetails {
   spinnerFrames?: string[];
 }
 
-function resolveAgentConfig(agentName: string, cwd: string): AgentConfig {
-  return requireAgent(agentName, cwd);
+function resolveAgentConfig(
+  agentName: string,
+  cwd: string,
+  contributions: MinionsContributions,
+): AgentConfig {
+  return requireAgent(agentName, cwd, { contributions });
 }
 
 async function executeSpawn(
-  specs: Array<{ task: string; agent?: string; model?: string }>,
+  specs: Array<{ task: string; agent?: string; model?: string; observationGroups?: string[] }>,
   toolCallId: string,
   tree: AgentTree,
   pi: ExtensionAPI,
@@ -96,6 +103,7 @@ async function executeSpawn(
   signal: AbortSignal | undefined,
   onUpdate: AgentToolUpdateCallback<SpawnToolDetails> | undefined,
   ctx: ExtensionContext,
+  contributions: MinionsContributions,
 ): Promise<AgentToolResult<SpawnToolDetails>> {
   const isSingleMinion = specs.length === 1;
   const piConfig = getConfig(ctx);
@@ -105,7 +113,7 @@ async function executeSpawn(
   if (!piConfig.allowEphemeral) {
     const ephemeralSpecs = specs.filter((s) => !s.agent);
     if (ephemeralSpecs.length > 0) {
-      const { agents } = discoverAgents(ctx.cwd, "both");
+      const { agents } = discoverAgents(ctx.cwd, "both", { contributions });
       const available = agents.map((a) => `- ${a.name}: ${a.description}`).join("\n");
       throw new Error(
         `Ephemeral minions are disabled. You must specify a named agent.\n\nAvailable agents:\n${available || "(none found)"}`,
@@ -129,15 +137,20 @@ async function executeSpawn(
     });
   }
 
-  const parentToolNames = pi.getAllTools().map((t) => t.name);
+  const parentToolNames = pi.getAllTools().map((tool) => ({
+    name: tool.name,
+    sourceInfo: tool.sourceInfo,
+  }));
   const assignedNames = new Set<string>();
   const reservedIds = new Set<string>();
 
-  const policy = modelPolicyFor(ctx, tree, piConfig.modes, ctx.cwd);
+  const policy = modelPolicyFor(ctx, tree, piConfig.modes, ctx.cwd, contributions);
   const minions: BatchMinionItem[] = specs.map((spec) => {
     const id = generateAvailableId(tree, reservedIds);
     reservedIds.add(id);
-    const agentConfig = spec.agent ? resolveAgentConfig(spec.agent, ctx.cwd) : undefined;
+    const agentConfig = spec.agent
+      ? resolveAgentConfig(spec.agent, ctx.cwd, contributions)
+      : undefined;
     const name = pickMinionName(tree, id, ctx, agentConfig?.displayName, assignedNames);
     assignedNames.add(name);
 
@@ -213,6 +226,7 @@ async function executeSpawn(
       parentToolNames,
       subsessionManager,
       coordinator,
+      contributions,
     });
   });
 
@@ -303,7 +317,12 @@ async function executeSpawn(
   return result;
 }
 
-export function spawn(tree: AgentTree, pi: ExtensionAPI, subsessionManager: SubsessionManager) {
+export function spawn(
+  tree: AgentTree,
+  pi: ExtensionAPI,
+  subsessionManager: SubsessionManager,
+  contributions: MinionsContributions = activeContributions(),
+) {
   return async function execute(
     _toolCallId: string,
     params: SpawnToolParams,
@@ -320,15 +339,60 @@ export function spawn(tree: AgentTree, pi: ExtensionAPI, subsessionManager: Subs
     if (!hasTask && !hasTasks) {
       throw new Error("Must specify either 'task' (single) or 'tasks' (batch).");
     }
+    if (hasTasks && params.observationGroups !== undefined) {
+      throw new Error(
+        "Cannot specify observationGroups with 'tasks'; set observationGroups on each task descriptor.",
+      );
+    }
 
-    const specs = hasTasks
-      ? params.tasks || []
-      : [{ task: params.task || "", agent: params.agent, model: params.model }];
+    let specs: Array<{
+      task: string;
+      agent?: string;
+      model?: string;
+      observationGroups?: string[];
+    }>;
+    if (hasTasks) {
+      specs = (params.tasks || []).map((descriptor, index) => {
+        const parsed = parseObservationGroups(descriptor.observationGroups);
+        if (!parsed.ok) {
+          throw new Error(`Invalid observationGroups for task ${index}: ${parsed.error}`);
+        }
+        return {
+          task: descriptor.task,
+          agent: descriptor.agent,
+          model: descriptor.model,
+          observationGroups: parsed.groups,
+        };
+      });
+    } else {
+      const parsed = parseObservationGroups(params.observationGroups);
+      if (!parsed.ok) {
+        throw new Error(`Invalid observationGroups: ${parsed.error}`);
+      }
+      specs = [
+        {
+          task: params.task || "",
+          agent: params.agent,
+          model: params.model,
+          observationGroups: parsed.groups,
+        },
+      ];
+    }
 
     logger.debug("spawn:tool", hasTasks ? "batch-mode" : "single-mode", {
       count: specs.length,
     });
 
-    return executeSpawn(specs, _toolCallId, tree, pi, subsessionManager, signal, onUpdate, ctx);
+    return executeSpawn(
+      specs,
+      _toolCallId,
+      tree,
+      pi,
+      subsessionManager,
+      signal,
+      onUpdate,
+      ctx,
+      contributions,
+    );
   };
 }

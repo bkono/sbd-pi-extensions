@@ -9,6 +9,7 @@ import {
   commit,
   config,
   contextMessages,
+  enableOM,
   type FakeRegistry,
   fakeModel,
   fakeRegistry,
@@ -82,6 +83,7 @@ describe("prefix signal", () => {
 
   beforeEach(() => {
     session = newSession();
+    enableOM(session);
     registry = fakeRegistry();
     host = makeHost(session, registry);
     om = new SessionOM(session.getSessionId(), config());
