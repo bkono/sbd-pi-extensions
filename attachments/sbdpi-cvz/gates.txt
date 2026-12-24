@@ -1,0 +1,86 @@
+f67930bc712a9f68aab80c19ed003b1d3cf3ef6c
+## feat/pi-om-continuity...origin/feat/pi-om-continuity
+pi npm run lint
+
+> @solvedbydev/pi-extensions@0.0.0 lint
+> biome check .
+
+Checked 729 files in 311ms. No fixes applied.
+pi npm run test
+
+> @solvedbydev/pi-extensions@0.0.0 test
+> vitest run
+
+
+ RUN  v4.1.2 /tmp/opencode/cvz.iU4L2Y/pi
+
+
+ Test Files  430 passed (430)
+      Tests  2345 passed (2345)
+   Start at  23:32:13
+   Duration  28.67s (transform 48.80s, setup 10.51s, import 314.57s, tests 179.78s, environment 76ms)
+
+pi npm run typecheck
+
+> @solvedbydev/pi-extensions@0.0.0 typecheck
+> npm run typecheck --workspaces --if-present
+
+
+> @solvedbydev/pi-answer-extension@0.3.0 typecheck
+> tsc --noEmit
+
+
+> @solvedbydev/pi-beadwork-extension@0.3.0 typecheck
+> tsc --noEmit
+
+
+> @solvedbydev/pi-exa-extension@0.1.0 typecheck
+> tsc --noEmit
+
+
+> @solvedbydev/pi-files-extension@0.3.0 typecheck
+> tsc --noEmit
+
+
+> @solvedbydev/pi-hashline-readmap@0.1.0 typecheck
+> tsc --noEmit
+
+
+> @solvedbydev/pi-minions@0.1.0 typecheck
+> tsc --noEmit
+
+
+> @solvedbydev/pi-om-extension@1.0.0 typecheck
+> tsc --noEmit
+
+
+> @solvedbydev/pi-sbd-workflow@0.1.0 typecheck
+> tsc --noEmit
+
+f2543d8c2767f5382986a2a2b73eadb6a9033b19
+## feat/pi-om-continuity...origin/feat/pi-om-continuity
+workflow pnpm run lint
+$ biome check .
+Checked 20 files in 37ms. No fixes applied.
+workflow pnpm run test
+$ vitest run
+
+ RUN  v4.1.2 /tmp/opencode/cvz.iU4L2Y/workflow
+
+
+ Test Files  5 passed (5)
+      Tests  65 passed (65)
+   Start at  23:06:12
+   Duration  7.19s (transform 351ms, setup 0ms, import 515ms, tests 10.21s, environment 1ms)
+
+workflow pnpm run typecheck
+$ tsc -p tsconfig.json
+
+ RUN  v4.1.2 /tmp/opencode/cvz.iU4L2Y/workflow
+
+
+ Test Files  1 passed (1)
+      Tests  19 passed (19)
+   Start at  23:06:04
+   Duration  6.81s (transform 47ms, setup 0ms, import 62ms, tests 6.61s, environment 0ms)
+
