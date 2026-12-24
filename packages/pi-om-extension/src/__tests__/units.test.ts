@@ -75,7 +75,7 @@ describe("pi version gate", () => {
 describe("config", () => {
   it("resolves Mastra Code's numbers to absolute tokens", () => {
     const c = config();
-    expect(c.messageTokens).toBe(30_000);
+    expect(c.messageTokens).toBe(100_000);
     expect(c.bufferTokens).toBe(6_000);
     expect(c.retentionFloor).toBe(2_000);
     expect(c.observationBlockAfter).toBe(60_000);
@@ -135,16 +135,16 @@ describe("observer prompt", () => {
     expect(message).toContain("Previous observations were truncated");
   });
 
-  it("guards current-task against describing the observer's own job (0.3 lesson)", () => {
+  it("preserves real worker identities", () => {
     const system = registryPromptForTest();
-    expect(system).toContain("Never describe your own observation or extraction work there.");
+    expect(system).toContain("real child ID");
   });
 
-  it("parses observations, current task and suggested response", () => {
+  it("discards unsolicited task and suggestion tags", () => {
     const parsed = parseObserverResponse(OBSERVATION_RESPONSE);
     expect(parsed?.observations).toContain("User asked to fix auth bug");
-    expect(parsed?.currentTask).toBe("Primary: fix auth bug");
-    expect(parsed?.suggestedResponse).toBe("Continue fixing the auth bug.");
+    expect(parsed).not.toHaveProperty("currentTask");
+    expect(parsed).not.toHaveProperty("suggestedResponse");
   });
 
   it("rejects degenerate repetition", () => {

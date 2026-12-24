@@ -21,10 +21,11 @@ import { BatchCoordinator, runSingleMinion } from "../spawn/index.js";
 import type { SubsessionManager } from "../subsessions/manager.js";
 import type { AgentTree } from "../tree.js";
 import type { AgentConfig, AgentStatus, UsageStats } from "../types.js";
-import { emptyUsage } from "../types.js";
+import { emptyUsage, ParentRecallSchema } from "../types.js";
 
 const TaskDescriptor = Type.Object({
   task: Type.String(),
+  parentRecall: ParentRecallSchema,
   agent: Type.Optional(Type.String()),
   model: Type.Optional(Type.String()),
 });
@@ -40,6 +41,7 @@ export const SpawnToolParams = Type.Object({
     }),
   ),
   model: Type.Optional(Type.String({ description: "Override the agent's model" })),
+  parentRecall: ParentRecallSchema,
   tasks: Type.Optional(
     Type.Array(TaskDescriptor, {
       minItems: 1,
@@ -88,7 +90,7 @@ function resolveAgentConfig(agentName: string, cwd: string): AgentConfig {
 }
 
 async function executeSpawn(
-  specs: Array<{ task: string; agent?: string; model?: string }>,
+  specs: Array<Static<typeof TaskDescriptor>>,
   toolCallId: string,
   tree: AgentTree,
   pi: ExtensionAPI,
@@ -202,6 +204,7 @@ async function executeSpawn(
     const spec = specs[index];
     if (!spec) throw new Error(`No spec found for minion at index ${index}`);
     return runSingleMinion({
+      pi,
       spec,
       m,
       isSingleMinion,
@@ -288,18 +291,8 @@ async function executeSpawn(
     }
   }
 
-  if (anyFailed) {
-    if (isSingleMinion) {
-      const errorMsg = firstMinion.finalOutput || "exited with error";
-      throw new Error(`Minion ${firstMinion.name} (${firstMinion.id}) failed: ${errorMsg}`);
-    }
-
-    const failedNames = minions.filter((m) => m.status === "failed").map((m) => m.name);
-    throw new Error(
-      `Batch spawn failed. Failed minions: ${failedNames.join(", ")}. Check individual outputs for details.`,
-    );
-  }
-
+  // Returning an error keeps Pi's final per-child details and sibling outputs.
+  if (anyFailed) result.isError = true;
   return result;
 }
 
@@ -321,9 +314,18 @@ export function spawn(tree: AgentTree, pi: ExtensionAPI, subsessionManager: Subs
       throw new Error("Must specify either 'task' (single) or 'tasks' (batch).");
     }
 
+    if (hasTasks && params.parentRecall)
+      throw new Error("Place parentRecall on each task in the batch");
     const specs = hasTasks
       ? params.tasks || []
-      : [{ task: params.task || "", agent: params.agent, model: params.model }];
+      : [
+          {
+            task: params.task || "",
+            agent: params.agent,
+            model: params.model,
+            parentRecall: params.parentRecall,
+          },
+        ];
 
     logger.debug("spawn:tool", hasTasks ? "batch-mode" : "single-mode", {
       count: specs.length,

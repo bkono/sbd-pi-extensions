@@ -74,12 +74,12 @@ export function formatStatusReport(
 ): string {
   const { state, status } = snapshot;
   const lines = [
-    "Observational memory",
+    `Observational memory · ${snapshot.disabledReason ? (state.activated.length ? "read-only" : "off") : "on"}`,
     snapshot.disabledReason
-      ? `  off: ${snapshot.disabledReason}`
+      ? `  reason: ${snapshot.disabledReason}`
       : `  models: ${snapshot.models.join(" → ")}`,
-    `  messages: ${k(status.pendingTokens)} pending / ${k(status.threshold)} threshold / ${k(status.blockAfter)} block`,
-    `  unbuffered: ${k(status.unbufferedTokens)} · buffered chunks: ${state.buffered.length}${snapshot.bufferInFlight ? " · observing…" : ""}`,
+    `  messages: ${k(status.pendingTokens)} pending / ${k(status.threshold)} threshold`,
+    `  unbuffered: ${k(status.unbufferedTokens)} / ${k(status.blockAfter)} catch-up · buffered chunks: ${state.buffered.length}${snapshot.bufferInFlight ? " · observing…" : ""}`,
     `  memory: ${k(state.observationTokens)} obs · generation ${state.generation} · ${state.activeChunks.length} active chunks${snapshot.reflectionInFlight ? " · reflecting…" : ""}${snapshot.bufferedReflectionTokens !== undefined ? ` · reflection ready (${k(snapshot.bufferedReflectionTokens)})` : ""}`,
     `  cache TTL for activation: ${ttlMs === undefined ? "unknown" : `${Math.round(ttlMs / 60_000)}m`}`,
   ];

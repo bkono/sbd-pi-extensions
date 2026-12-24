@@ -185,10 +185,10 @@ export function makeHost(
   const statuses: (string | undefined)[] = [];
   return {
     registry,
+    selected: () => true,
     model: options.model ?? fakeModel("openai-codex", "gpt-6.1-sol"),
     branch: () => session.getBranch(),
     projection: () => session.buildSessionProjection().entries,
-    isIdle: () => options.idle ?? false,
     appendEntry: (customType, data) => {
       session.appendCustomEntry(customType, data);
     },
@@ -221,9 +221,8 @@ export async function request(
   session: SessionManager,
   host: Host,
 ): Promise<AgentMessage[]> {
-  await om.onContext(host);
   const full = [...systemMessages(), ...contextMessages(session)];
-  return (om.onSystem(full, host) ?? full).slice(1);
+  return ((await om.onSystem(full, host)) ?? full).slice(1);
 }
 
 /** One agent step: assistant tool call + result, then the turn_end boundary, committed. */

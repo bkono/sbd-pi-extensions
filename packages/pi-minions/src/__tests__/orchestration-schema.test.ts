@@ -125,7 +125,15 @@ describe("OrchestratedTaskDescriptor schema", () => {
 
   it("exposes agent and does not expose role, assignmentPermit, or protocol fields", () => {
     const keys = Object.keys(OrchestratedTaskDescriptorSchema.properties);
-    expect(keys).toEqual(["task", "description", "agent", "taskType", "model", "domain"]);
+    expect(keys).toEqual([
+      "task",
+      "description",
+      "agent",
+      "taskType",
+      "model",
+      "domain",
+      "parentRecall",
+    ]);
     expect(keys).not.toContain("role");
     expect(keys).not.toContain("assignmentPermit");
     expect(keys).not.toContain("operationId");

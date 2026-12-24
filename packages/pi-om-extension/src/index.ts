@@ -1,15 +1,9 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import {
-  type ExtensionAPI,
-  type ExtensionContext,
-  type SessionBoundaryDraft,
-  VERSION,
-} from "@earendil-works/pi-coding-agent";
-import { Type } from "typebox";
+import { type ExtensionAPI, type ExtensionContext, VERSION } from "@earendil-works/pi-coding-agent";
 
 import { resolveConfig } from "./config.js";
 import type { ModelAccess } from "./models.js";
-import { recallRange, recallSearch } from "./recall.js";
+import { parentRecall, recall, recallParams, sources } from "./recall.js";
 import { type Host, PREFIX_SIGNAL_CHANNEL, SessionOM } from "./runtime.js";
 import { type ChunkData, OM_CHUNK, renderActiveObservations } from "./state.js";
 import { formatStatusReport, registerRenderers } from "./ui.js";
@@ -73,13 +67,41 @@ export default function piObservationalMemory(pi: ExtensionAPI): void {
   }
 
   function host(ctx: ExtensionContext): Host {
+    const id = ctx.sessionManager.getSessionId();
     return {
+      selected: () => {
+        if (ctx.sessionManager.getSessionId() !== id || sessions.get(id)?.sessionId !== id)
+          return false;
+        const entries = ctx.sessionManager.getEntries();
+        for (let i = entries.length - 1; i >= 0; i--) {
+          const entry = entries[i]!;
+          if (entry.type !== "custom" || entry.customType !== "om.selection") continue;
+          const data = entry.data as { sessionId?: string; enabled?: boolean } | undefined;
+          if (data?.sessionId === id) return data.enabled === true;
+        }
+        return false;
+      },
+      cwd: ctx.cwd,
+      get skills() {
+        return pi
+          .getCommands()
+          .filter((command) => command.source === "skill")
+          .map((command) => ({
+            name: command.name.slice("skill:".length),
+            filePath: command.sourceInfo.path,
+          }));
+      },
       registry: ctx.modelRegistry as unknown as ModelAccess,
       model: ctx.model,
       branch: () => ctx.sessionManager.getBranch(),
       projection: () => ctx.sessionManager.buildSessionProjection().entries,
-      isIdle: () => ctx.isIdle(),
-      appendEntry: (customType, data) => pi.appendEntry(customType, data),
+      appendEntry: (customType, data) => {
+        if (customType === OM_CHUNK) {
+          const chunk = data as ChunkData;
+          chunkIndex.set(chunk.id, chunk);
+        }
+        pi.appendEntry(customType, data);
+      },
       setStatus: (text) => ctx.ui.setStatus(STATUS_KEY, text),
       getSessionName: () => pi.getSessionName(),
       setSessionName: (name) => pi.setSessionName(name),
@@ -87,7 +109,7 @@ export default function piObservationalMemory(pi: ExtensionAPI): void {
     };
   }
 
-  function indexChunks(ctx: ExtensionContext, drafts: readonly SessionBoundaryDraft[] = []): void {
+  function indexChunks(ctx: ExtensionContext): void {
     chunkIndex.clear();
     for (const entry of ctx.sessionManager.getBranch()) {
       if (entry.type === "custom" && entry.customType === OM_CHUNK) {
@@ -95,58 +117,76 @@ export default function piObservationalMemory(pi: ExtensionAPI): void {
         if (data?.id) chunkIndex.set(data.id, data);
       }
     }
-    for (const draft of drafts) {
-      if (draft.type === "custom" && draft.customType === OM_CHUNK) {
-        const data = draft.data as ChunkData | undefined;
-        if (data?.id) chunkIndex.set(data.id, data);
-      }
-    }
   }
 
   registerRenderers(pi, (id) => chunkIndex.get(id));
 
+  function syncRecall(ctx: ExtensionContext) {
+    const allowed = session(ctx).canRead(host(ctx));
+    const active = pi.getActiveTools();
+    if (active.includes("om_recall") !== allowed)
+      pi.setActiveTools(
+        allowed ? [...active, "om_recall"] : active.filter((name) => name !== "om_recall"),
+      );
+  }
+
+  pi.events.on("pi-minions:ready", () => {
+    pi.events.emit("pi-minions:contribute", {
+      source: "pi-om-extension",
+      excludedChildTools: ["om_recall"],
+      taskTools(ctx: ExtensionContext, groups: string[], live: () => boolean) {
+        const om = sessions.get(ctx.sessionManager.getSessionId());
+        if (!om) return [];
+        const h = host(ctx);
+        const alive = om.grantLifetime(h);
+        const tool = parentRecall(
+          groups,
+          om.snapshot(h).state,
+          h.branch(),
+          () => live() && alive(),
+        );
+        return tool ? [tool] : [];
+      },
+    });
+  });
+  pi.events.emit("pi-minions:hello", undefined);
+
   pi.on("session_start", (_event, ctx) => {
-    session(ctx);
+    syncRecall(ctx);
     indexChunks(ctx);
-  });
-
-  pi.on("session_shutdown", async (_event, ctx) => {
-    const om = sessions.get(ctx.sessionManager.getSessionId());
-    if (!om) return;
-    om.dispose();
-    sessions.delete(om.sessionId);
-  });
-
-  pi.on("model_select", (_event, ctx) => {
     session(ctx).onModelSelect(host(ctx));
   });
-
-  pi.on("agent_start", (_event, ctx) => {
-    session(ctx).startRun(host(ctx));
+  pi.on("session_shutdown", () => {
+    for (const om of sessions.values()) om.dispose();
+    sessions.clear();
+  });
+  pi.on("model_select", (_event, ctx) => {
+    session(ctx).onModelSelect(host(ctx));
+    syncRecall(ctx);
+  });
+  pi.on("before_agent_start", (_event, ctx) => {
+    syncRecall(ctx);
+  });
+  pi.on("agent_settled", (_event, ctx) => {
+    session(ctx).onIdle();
   });
 
-  pi.on("context", async (_event, ctx) => {
+  pi.on("context_with_system", async (event, ctx) => {
     const om = session(ctx);
     const h = host(ctx);
-    await om.onContext(h);
-    // Emitted from `context` so every `context_with_system` handler (hashline masks there)
-    // has it for this request, whatever the load order.
+    const messages = await om.onSystem(event.messages as AgentMessage[], h);
     const signal = om.prefixSignal(h);
     if (signal) pi.events.emit(PREFIX_SIGNAL_CHANNEL, { source: "pi-om", ...signal });
-    return undefined;
-  });
-
-  pi.on("context_with_system", (event, ctx) => {
-    const messages = session(ctx).onSystem(event.messages as AgentMessage[], host(ctx));
     return messages ? { messages } : undefined;
   });
-
   pi.on("turn_end", async (event, ctx) => {
     const drafts = await session(ctx).onTurnEnd(
-      { contextEntries: event.context.contextEntries },
+      {
+        contextEntries: event.context.contextEntries,
+        usage: event.message?.role === "assistant" ? event.message.usage : undefined,
+      },
       host(ctx),
     );
-    indexChunks(ctx, drafts);
     if (drafts.length === 0) return undefined;
     return { entries: [...event.entries, ...drafts] };
   });
@@ -156,18 +196,19 @@ export default function piObservationalMemory(pi: ExtensionAPI): void {
       { contextEntries: event.context.contextEntries },
       host(ctx),
     );
-    indexChunks(ctx, drafts);
     if (drafts.length === 0) return undefined;
     return { entries: [...event.entries, ...drafts] };
   });
 
   pi.on("session_tree", (_event, ctx) => {
     session(ctx).onTreeChange(host(ctx));
+    syncRecall(ctx);
     indexChunks(ctx);
   });
 
   pi.on("session_compact", (_event, ctx) => {
     session(ctx).onCompacted(host(ctx));
+    syncRecall(ctx);
     indexChunks(ctx);
   });
 
@@ -180,7 +221,7 @@ export default function piObservationalMemory(pi: ExtensionAPI): void {
         summary: result.summary,
         firstKeptEntryId: result.firstKeptEntryId,
         tokensBefore: event.preparation.tokensBefore,
-        details: { observationalMemory: true },
+        details: result.details,
       },
     };
   });
@@ -199,27 +240,55 @@ export default function piObservationalMemory(pi: ExtensionAPI): void {
     },
   });
 
+  pi.registerCommand("om:toggle", {
+    description: "Toggle observational memory for this parent session only",
+    handler: async (args, ctx) => {
+      const om = session(ctx);
+      const h = host(ctx);
+      const before = h.selected();
+      await Promise.resolve();
+      if (sessions.get(om.sessionId) !== om) return;
+      if (ctx.sessionManager.getSessionId() !== om.sessionId || h.selected() !== before) {
+        ctx.ui.notify("Session changed. Run /om:toggle again.", "warning");
+        return;
+      }
+      if (args.trim() || config.disabled || process.env.PI_OM_DISABLE === "1") {
+        ctx.ui.notify(
+          args.trim() ? "Use /om:toggle without arguments." : "Blocked by PI_OM_DISABLE.",
+          "warning",
+        );
+        return;
+      }
+      if (!before && !om.enabled({ ...h, selected: () => true })) {
+        ctx.ui.notify("No observer available. Configure PI_OM_MODEL or sign in first.", "warning");
+        return;
+      }
+      pi.appendEntry("om.selection", { sessionId: om.sessionId, enabled: !before });
+      om.onModelSelect(h);
+      syncRecall(ctx);
+      ctx.ui.notify(
+        before
+          ? "Observational memory paused for this session."
+          : "Observational memory enabled for this session.",
+        "info",
+      );
+    },
+  });
+
   pi.registerTool({
     name: "om_recall",
     label: "Recall history",
+    defaultActive: false,
     description:
-      "Read raw messages from earlier in this session that observational memory has summarized. Pass an observation group `range` (`first:last` entry ids) or a search `query`.",
-    parameters: Type.Object({
-      range: Type.Optional(
-        Type.String({ description: "Observation group range, `firstEntryId:lastEntryId`." }),
-      ),
-      query: Type.Optional(
-        Type.String({ description: "Case-insensitive text to search for in raw history." }),
-      ),
-    }),
-    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
-      const branch = ctx.sessionManager.getBranch();
-      const text = params.range
-        ? recallRange(branch, params.range)
-        : params.query
-          ? recallSearch(branch, params.query)
-          : "Pass a `range` from an observation group or a `query`.";
-      return { content: [{ type: "text" as const, text }], details: undefined };
+      "Recall this branch's raw history. Search by literal query, read a range or page a part by entry ID, part and offset.",
+    parameters: recallParams,
+    async execute(_id, params, _signal, _update, ctx) {
+      const om = sessions.get(ctx.sessionManager.getSessionId());
+      if (!om?.canRead(host(ctx))) throw new Error("Observational memory is off for this session");
+      return {
+        content: [{ type: "text", text: recall(sources(ctx.sessionManager.getBranch()), params) }],
+        details: undefined,
+      };
     },
   });
 }

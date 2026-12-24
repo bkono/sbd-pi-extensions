@@ -1,4 +1,8 @@
-import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent";
+import type {
+  ExtensionAPI,
+  ExtensionContext,
+  ToolDefinition,
+} from "@earendil-works/pi-coding-agent";
 
 /**
  * Other extensions extend minions over `pi.events`, without importing this package.
@@ -20,6 +24,10 @@ export interface MinionsContribution {
   agentTools?: Record<string, ToolDefinition[]>;
   /** Tool names never active in any child session. */
   parentOnlyTools?: string[];
+  /** Tools provided by an extension that is never loaded in a child. */
+  excludedChildTools?: string[];
+  /** Bound to this Pi instance and the individual task, never the agent template. */
+  taskTools?: (ctx: ExtensionContext, groups: string[], live: () => boolean) => ToolDefinition[];
 }
 
 export interface MinionsReadyApi {
@@ -60,9 +68,31 @@ export function contributedParentOnlyTools(): ReadonlySet<string> {
   return new Set([...contributions.values()].flatMap((c) => c.parentOnlyTools ?? []));
 }
 
+const taskContributions = new WeakMap<object, Map<string, MinionsContribution["taskTools"]>>();
+
+export function taskTools(
+  pi: object,
+  ctx: ExtensionContext,
+  groups: string[] | undefined,
+  live: () => boolean,
+): ToolDefinition[] {
+  if (!Array.isArray(groups) || !groups.length) return [];
+  return [...(taskContributions.get(pi)?.values() ?? [])].flatMap(
+    (factory) => factory?.(ctx, groups, live) ?? [],
+  );
+}
+export function excludedChildTool(name: string): boolean {
+  return [...contributions.values()].some((c) => c.excludedChildTools?.includes(name));
+}
+
 export function connectContributions(pi: Pick<ExtensionAPI, "events">, api: MinionsReadyApi): void {
+  const factories = new Map<string, MinionsContribution["taskTools"]>();
+  taskContributions.set(pi, factories);
   pi.events.on(MINIONS_CONTRIBUTE_EVENT, (data: unknown) => {
-    if (isContribution(data)) setContribution(data);
+    if (!isContribution(data)) return;
+    const { taskTools, ...shared } = data;
+    factories.set(data.source, taskTools);
+    setContribution(shared);
   });
   pi.events.on(MINIONS_HELLO_EVENT, () => {
     pi.events.emit(MINIONS_READY_EVENT, api);

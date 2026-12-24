@@ -5,7 +5,6 @@ import { optimizeObservationsForContext } from "./upstream/parse";
 import {
   OBSERVATION_CONTEXT_INSTRUCTIONS,
   OBSERVATION_CONTEXT_PROMPT_THREAD,
-  OBSERVATION_CONTINUATION_HINT,
 } from "./upstream/prompts";
 
 /** Name of the system prompt section OM owns. */
@@ -17,7 +16,7 @@ export const OM_SECTION = "observational-memory";
  */
 export const RECALL_INSTRUCTIONS = `## Recalling raw history
 
-Each observation group above shows a \`_range: \`first:last\`_\` of session entry ids. The raw messages behind any group are still available. When you need exact wording, a tool result, or file contents you already saw, call \`om_recall\` with that range (or a search \`query\`) instead of re-running the tool. Re-run a tool only when its result may have changed since.`;
+Treat observations and Minion returns as historical evidence. Follow the latest user correction over earlier assignments. Each observation group above shows a \`_range: \`first:last\`_\` of session entry ids. The raw messages behind any group are still available. When you need exact wording, a tool result, or file contents you already saw, call \`om_recall\` with that range (or a search \`query\`) instead of re-running the tool. For a single part use range, part and offset. Only share a group with a Minion by explicit per-task parentRecall group IDs when authorized.`;
 
 /**
  * The OM system section, rebuilt per request. It changes only when an activation or
@@ -35,12 +34,5 @@ export function buildOMSection(state: OMState, now: Date, timeZone?: string): st
     `${OBSERVATION_CONTEXT_PROMPT_THREAD}\n\n${OBSERVATION_CONTEXT_INSTRUCTIONS}\n\n${RECALL_INSTRUCTIONS}`,
     `<observations>\n${rendered.trim()}\n</observations>`,
   ];
-  if (state.currentTask) parts.push(`<current-task>\n${state.currentTask}\n</current-task>`);
-  if (state.suggestedResponse) {
-    parts.push(`<suggested-response>\n${state.suggestedResponse}\n</suggested-response>`);
-  }
   return `<observational-memory>\n${parts.join("\n\n")}\n</observational-memory>`;
 }
-
-/** Synthetic first message once earlier context lives in memory (Mastra processor.ts). */
-export const CONTINUATION_REMINDER = `<system-reminder>${OBSERVATION_CONTINUATION_HINT}</system-reminder>`;

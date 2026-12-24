@@ -32,6 +32,19 @@ package owns live child sessions.
 
 Slash commands: `/spawn`, `/minions` (`/minions modes` picks the model pack), `/halt`.
 
+### Scoped parent evidence
+
+Children run without observational memory, its commands or `om_recall`. With sharing approval, a selected parent can grant one task read-only access to specific visible observation groups. Copy the group IDs from the parent's memory. For a single `spawn` use `{"task":"Check the correction","parentRecall":["group-id"]}`. For batch `spawn` and `orchestrate`, put `parentRecall` on each authorized descriptor. Omit the field for every other child.
+
+```json
+{"tasks":[
+  {"task":"Check the correction","description":"Reader","parentRecall":["group-id"]},
+  {"task":"Check the build","description":"Builder"}
+]}
+```
+
+Only the reader receives `parent_recall`. It can search with `{"query":"correction"}` or read an entry by `range`, `part` and `offset`. The grant pins rendered evidence from exact group membership at dispatch. It excludes reasoning, hidden material and prior recall calls and results. It cannot see gaps, later messages or other branches. Unknown or unverifiable groups confer no access. A child loses access on termination, parent pause, disable, session switch or branch change. This controls the lookup API only. Filesystem permissions remain independent. Obtain separate approval before sharing real data.
+
 ### Blocking versus yielding
 
 Use `spawn` for foreground delegation whose result should return inside the current turn.

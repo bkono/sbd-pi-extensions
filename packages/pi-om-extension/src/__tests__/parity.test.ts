@@ -26,21 +26,22 @@ import {
 
 /** Parity with Mastra Code's OM configuration (@mastra/code-sdk 1.18.0, memory.ts). */
 describe("Mastra Code parity", () => {
-  it("observer prompt carries the extractor sections Mastra Code composes", () => {
-    const observer = buildObserverSystemPrompt(PI_OBSERVER_INSTRUCTION);
-    expect(observer).toContain("Additional optional XML sections:");
-    expect(observer).toContain("<current-task>");
-    expect(observer).toContain(
-      "If the agent started doing something without user approval, note that it's off-task.",
+  it("asks for assignments and a title without task hints", async () => {
+    const { withoutContinuationHints, OBSERVER_EXTRACTORS, REFLECTOR_EXTRACTORS } = await import(
+      "../upstream/prompts"
     );
-    expect(observer).toContain("<suggested-response>");
+    const observer = buildObserverSystemPrompt(
+      PI_OBSERVER_INSTRUCTION,
+      withoutContinuationHints(OBSERVER_EXTRACTORS),
+    );
     expect(observer).toContain("<thread-title>");
-    const reflector = buildReflectorSystemPrompt();
-    expect(reflector).toContain("<current-task>");
-    expect(reflector).not.toContain("<thread-title>");
+    expect(observer).toContain("exactly for writers");
+    expect(observer).not.toMatch(/current-task|suggested-response/);
+    expect(
+      buildReflectorSystemPrompt(undefined, withoutContinuationHints(REFLECTOR_EXTRACTORS)),
+    ).not.toMatch(/current-task|suggested-response/);
   });
-
-  it("temporalMarkers: a user message after a 10+ minute gap gets a stable system-reminder", () => {
+  it("temporalMarkers: a user message after a 10+ minute gap gets a stable system-reminder", async () => {
     const session = newSession();
     const registry = fakeRegistry();
     const host = makeHost(session, registry);
@@ -52,8 +53,8 @@ describe("Mastra Code parity", () => {
     append(session, assistantText("ok", { timestamp: start + 61_000 }));
     append(session, user("back after lunch", start + 2 * 3_600_000));
     const full = [...systemMessages(), ...contextMessages(session)];
-    const once = om.onSystem(full, host)!;
-    const twice = om.onSystem(full, host)!;
+    const once = (await om.onSystem(full, host))!;
+    const twice = (await om.onSystem(full, host))!;
     expect(JSON.stringify(twice)).toBe(JSON.stringify(once));
     const reminders = once.filter((m) => JSON.stringify(m).includes("later —"));
     expect(reminders).toHaveLength(1);
@@ -87,7 +88,8 @@ describe("Mastra Code parity", () => {
       };
       const om = new SessionOM(session.getSessionId(), config());
       append(session, user("fix auth"));
-      om.startRun(host);
+
+      om.onIdle();
       await toolStep(om, session, host, 7_000);
       await om.settled();
       expect(name).toBe(preset ?? "Auth bug fix");
@@ -105,11 +107,19 @@ describe("Mastra Code parity", () => {
     const host = makeHost(session, registry);
     const om = new SessionOM(session.getSessionId(), config());
     append(session, user("go"));
-    om.startRun(host);
+
+    om.onIdle();
     for (let step = 0; step < 14; step += 1) {
       await toolStep(om, session, host, 6_000);
       await om.settled();
     }
+    host.model = fakeModel("anthropic", "model");
+    om.onIdle();
+    await om.onSystem([...systemMessages(), ...contextMessages(session)], host);
+    await om.onTurnEnd({ contextEntries: host.projection() }, host);
+    await om.settled();
+    om.onIdle();
+    await om.onSystem([...systemMessages(), ...contextMessages(session)], host);
     const reflection = replayState(session.getBranch()).reflection;
     expect(reflection?.observations).toContain("Consolidated memory");
     expect(reflection?.observations).toMatch(/<observation-group id="[^"]+" range="[^":]+:[^"]+"/);
@@ -191,7 +201,8 @@ describe("Mastra Code parity", () => {
       config({ modelOverride: "huggingface/deepseek-ai/DeepSeek-V4-Flash" }),
     );
     append(session, user("go"));
-    om.startRun(host);
+
+    om.onIdle();
     await toolStep(om, session, host, 7_000);
     await om.settled();
     expect(registry.calls[0]?.model).toBe("huggingface/deepseek-ai/DeepSeek-V4-Flash");
@@ -200,22 +211,13 @@ describe("Mastra Code parity", () => {
     expect(om.snapshot(host).lastFailover).toBeDefined();
   });
 
-  it("reflector user message carries prior values and output sections (sync) or neither (buffered)", async () => {
+  it("reflector never requests stale hints", async () => {
     const { buildReflectorUserMessage } = await import("../reflector.js");
-    const sync = buildReflectorUserMessage("* 🔴 (10:00) x", 1, { priorCurrentTask: "Primary: y" });
-    expect(sync).toContain(
-      "## Prior Extracted Values\n\n<current-task>\nPrimary: y\n</current-task>",
-    );
-    expect(sync).toContain("## Additional Output Sections");
-    const buffered = buildReflectorUserMessage("* 🔴 (10:00) x", 1, {
-      buffered: true,
-      priorCurrentTask: "Primary: y",
-    });
-    expect(buffered).not.toContain("Prior Extracted Values");
-    expect(buffered).not.toContain("Additional Output Sections");
-    expect(buffered).toMatch(/Output <observations> every time\.$/);
+    for (const buffered of [true, false])
+      expect(buildReflectorUserMessage("evidence", 1, { buffered })).not.toMatch(
+        /current-task|suggested-response/,
+      );
   });
-
   it("the observer sees the gap at the start of a batch", () => {
     const start = Date.now() - 3 * 3_600_000;
     const text = formatTranscript([user("back", start + 45 * 60_000)], {

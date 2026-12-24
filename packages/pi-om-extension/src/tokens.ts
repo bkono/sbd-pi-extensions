@@ -1,4 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { getCurrentSystemPrompt, getCurrentTools } from "@earendil-works/pi-ai";
 import { getEncoding } from "js-tiktoken";
 
 const encoder = getEncoding("o200k_base");
@@ -84,6 +85,16 @@ export function countMessageTokens(message: AgentMessage): number {
  */
 export class MessageTokenCache {
   private readonly cache = new WeakMap<object, number>();
+
+  visible(messages: readonly AgentMessage[]): number {
+    const transcript = messages as Parameters<typeof getCurrentTools>[0];
+    const tools = getCurrentTools(transcript);
+    return (
+      this.count(messages.filter((m) => m.role !== "system")) +
+      countTokens(getCurrentSystemPrompt(transcript)) +
+      (tools.length ? countTokens(safeJson(tools)) : 0)
+    );
+  }
 
   count(messages: readonly AgentMessage[]): number {
     let total = 0;

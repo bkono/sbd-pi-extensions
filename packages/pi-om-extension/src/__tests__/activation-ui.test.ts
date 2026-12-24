@@ -1,23 +1,16 @@
-import type {
-  EntryRenderer,
-  ExtensionAPI,
-  ExtensionContext,
-  SessionBoundaryDraft,
-  Theme,
-  TurnEndEventResult,
-} from "@earendil-works/pi-coding-agent";
-import { describe, expect, it, vi } from "vitest";
-
-import piObservationalMemory from "../index.js";
-import { type ActivationData, type ChunkData, OM_ACTIVATION, OM_CHUNK } from "../state.js";
+import type { EntryRenderer, ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
+import { describe, expect, it } from "vitest";
+import { type ActivationData, type ChunkData, OM_ACTIVATION, replayState } from "../state.js";
 import { registerRenderers } from "../ui.js";
+import { extension } from "./extension.js";
 import {
   append,
+  assistantText,
   assistantToolCall,
-  commit,
+  deferred,
   fakeModel,
-  fakeRegistry,
   newSession,
+  systemMessages,
   textOf,
   toolResult,
   user,
@@ -56,53 +49,21 @@ function line(
   );
 }
 
-function extension() {
-  const session = newSession();
-  const registry = fakeRegistry();
-  const hooks = new Map<string, (event: unknown, ctx: ExtensionContext) => unknown>();
-  let renderer: EntryRenderer<ActivationData> | undefined;
-  const pi = {
-    on: (name: string, handler: (event: unknown, ctx: ExtensionContext) => unknown) => {
-      hooks.set(name, handler);
-    },
-    registerEntryRenderer: (type: string, callback: EntryRenderer<ActivationData>) => {
-      if (type === OM_ACTIVATION) renderer = callback;
-    },
-    events: { emit: () => {} },
-    registerCommand: () => {},
-    registerTool: () => {},
-    getSessionName: () => undefined,
-    setSessionName: () => {},
-    appendEntry: (type: string, data: unknown) => session.appendCustomEntry(type, data),
-  } as unknown as ExtensionAPI;
-  piObservationalMemory(pi);
-  const ctx = {
-    sessionManager: session,
-    modelRegistry: registry,
-    model: fakeModel("openai-codex", "gpt-6.1-sol"),
-    isIdle: () => false,
-    ui: { setStatus: vi.fn() },
-  } as unknown as ExtensionContext;
-  const fire = async (name: string, event: unknown): Promise<unknown> =>
-    hooks.get(name)?.(event, ctx);
-  return { session, registry, fire, ctx, renderer: () => renderer! };
-}
-
 describe("activation transcript", () => {
   it("refreshes the idle footer immediately on model selection in both directions", async () => {
-    const { fire, ctx, session } = extension();
-    ctx.isIdle = () => true;
+    const { fire, ctx, session, toggle } = extension();
+    await toggle();
     await fire("session_start", {});
     await fire("agent_before_settle", {
       context: { contextEntries: session.buildSessionProjection().entries },
       entries: [],
     });
-    expect(ctx.ui.setStatus).toHaveBeenLastCalledWith("om", expect.stringContaining("/30.0k"));
+    expect(ctx.ui.setStatus).toHaveBeenLastCalledWith("om", expect.stringContaining("/100.0k"));
     for (const [provider, id, threshold] of [
-      ["anthropic", "claude-opus-5-5", "/21.4k"],
-      ["anthropic", "claude-opus-4-6", "/30.0k"],
-      ["anthropic", "claude-opus-5-5", "/21.4k"],
-      ["openai-codex", "gpt-6.1-sol", "/30.0k"],
+      ["anthropic", "claude-opus-5-5", "/100.0k"],
+      ["anthropic", "claude-opus-4-6", "/100.0k"],
+      ["anthropic", "claude-opus-5-5", "/100.0k"],
+      ["openai-codex", "gpt-6.1-sol", "/100.0k"],
     ] as const) {
       const previousModel = ctx.model;
       ctx.model = fakeModel(provider, id);
@@ -154,97 +115,97 @@ describe("activation transcript", () => {
     );
   });
 
-  it("indexes synchronous turn-end drafts before Pi commits them and adds no model message", async () => {
-    const { session, fire, renderer } = extension();
-    await fire("session_start", {});
-    append(session, user("fix auth"));
-    await fire("agent_start", {});
-    await fire("context", {});
-    const id = "big";
-    append(session, assistantToolCall(id, "read", { path: "big.log" }));
-    append(session, toolResult(id, "read", textOf(62_000)));
-    await fire("context", {});
-    const nextId = "next";
-    append(session, assistantToolCall(nextId, "grep", { q: "x" }));
-    append(session, toolResult(nextId, "grep", "no matches"));
-    const result = (await fire("turn_end", {
-      context: { contextEntries: session.buildSessionProjection().entries },
-      entries: [],
-    })) as TurnEndEventResult;
-    const drafts = result.entries as SessionBoundaryDraft[];
-    const chunks = drafts.filter(
-      (draft) => draft.type === "custom" && draft.customType === OM_CHUNK,
-    );
-    const activation = drafts.find(
-      (draft) => draft.type === "custom" && draft.customType === OM_ACTIVATION,
-    );
-    expect(chunks.length).toBeGreaterThan(0);
-    expect(activation).toBeDefined();
-    if (!activation || activation.type !== "custom") throw new Error("missing activation");
-    const data = activation.data as ActivationData;
-    const total = chunks.reduce(
-      (sum, draft) =>
-        sum + ((draft.type === "custom" && draft.data) as ChunkData).observationTokens,
-      0,
-    );
-    expect(line(renderer(), data, true)).toContain("* 🔴 (10:00) User asked to fix auth bug");
-    expect(total).toBeGreaterThan(0);
-    const thousands = total / 1_000;
-    expect(line(renderer(), data)).toContain(
-      `+${total === 0 ? "0" : thousands % 1 === 0 ? `${thousands}k` : `${thousands.toFixed(1)}k`} obs tokens`,
-    );
-    const before = session.buildSessionProjection().messages;
-    commit(session, [activation]);
-    expect(session.buildSessionProjection().messages).toEqual(before);
-    commit(
-      session,
-      drafts.filter((draft) => draft !== activation),
-    );
+  it("indexes catch-up chunks before a wake publishes and projects their memory", async () => {
+    const h = extension();
+    await h.fire("session_start");
+    await h.toggle();
+    await h.send();
+    append(h.session, user("fix auth"));
+    append(h.session, assistantToolCall("job", "read", { path: "big.log" }));
+    append(h.session, toolResult("job", "read", textOf(61000)));
+    append(h.session, assistantText("done"));
+    await h.fire("turn_end", {
+      ...h.boundary(),
+      message: { role: "assistant", usage: { input: 991, cacheRead: 80, cacheWrite: 7 } },
+    });
+    expect(replayState(h.session.getBranch()).activated).toHaveLength(0);
+    await h.fire("agent_settled");
+    h.ctx.model = fakeModel("anthropic", "claude-opus-5-5");
+    const sent = await h.send();
+    expect(JSON.stringify(sent[0])).toContain("fix auth bug");
+    const entry = h.session
+      .getBranch()
+      .find((e) => e.type === "custom" && e.customType === OM_ACTIVATION);
+    if (entry?.type !== "custom") throw Error("no activation");
     expect(
-      session
-        .buildSessionProjection()
-        .entries.find(
-          (entry) =>
-            entry.sourceEntry.type === "custom" && entry.sourceEntry.customType === OM_ACTIVATION,
-        )?.messages,
-    ).toEqual([]);
+      line(
+        h.renderers.get(OM_ACTIVATION) as EntryRenderer<ActivationData>,
+        entry.data as ActivationData,
+        true,
+      ),
+    ).toContain("fix auth bug");
+    await h.commands.get("om")!("", h.ctx);
+    expect(h.ctx.ui.notify).toHaveBeenLastCalledWith(
+      expect.stringContaining('"cacheRead":80'),
+      "info",
+    );
   });
 
-  it("indexes an outgoing settle chunk before the boundary commits", async () => {
-    const { session, registry, fire, renderer } = extension();
-    await fire("session_start", {});
-    append(session, user("fix auth"));
-    await fire("agent_start", {});
-    await fire("context", {});
-    append(session, assistantToolCall("first", "read", { path: "src/auth.ts" }));
-    append(session, toolResult("first", "read", textOf(7_000)));
-    await fire("context", {});
-    append(session, assistantToolCall("next", "grep", { q: "auth" }));
-    append(session, toolResult("next", "grep", "found"));
-    const boundary = {
-      context: { contextEntries: session.buildSessionProjection().entries },
-      entries: [],
-    };
-    await fire("turn_end", boundary);
-    await vi.waitFor(() => expect(registry.calls).toHaveLength(1));
-    await new Promise((resolve) => setImmediate(resolve));
-    const result = (await fire("agent_before_settle", boundary)) as TurnEndEventResult;
-    const draft = result.entries.find(
-      (entry) => entry.type === "custom" && entry.customType === OM_CHUNK,
+  it("keeps the latest explicit selection by parent ID across branch changes, reload and late commands", async () => {
+    const h = extension();
+    await h.fire("session_start");
+    const a = h.session;
+    const root = append(a, user("a"));
+    const original = await h.send();
+    expect(h.pi.getActiveTools()).toEqual(["read"]);
+    await expect(h.recall({ query: "a" })).rejects.toThrow(/off/);
+    await h.commands.get("om")!("toggle", h.ctx);
+    expect(await h.send()).toEqual(original);
+    expect(a.getEntries()).toHaveLength(1);
+    await h.toggle();
+    expect(h.pi.getActiveTools()).toContain("om_recall");
+    a.branch(root);
+    await h.fire("session_tree");
+    expect(await h.recall({ query: "a" })).toContain(root);
+    const reloaded = extension(a);
+    await reloaded.fire("session_start");
+    expect(reloaded.pi.getActiveTools()).toContain("om_recall");
+    const b = newSession();
+    const late = h.toggle();
+    await h.switchTo(b);
+    await late;
+    expect(h.pi.getActiveTools()).toEqual(["read"]);
+    expect(b.getEntries()).toHaveLength(0);
+    await h.switchTo(a);
+    expect(h.pi.getActiveTools()).toContain("om_recall");
+    await h.toggle();
+    expect(h.pi.getActiveTools()).toEqual(["read"]);
+    expect(h.registry.calls).toHaveLength(0);
+    h.registry.auth.clear();
+    await h.toggle();
+    expect(h.ctx.ui.notify).toHaveBeenLastCalledWith(
+      expect.stringContaining("No observer"),
+      "warning",
     );
-    expect(draft).toBeDefined();
-    if (!draft || draft.type !== "custom") throw new Error("missing chunk");
-    const chunk = draft.data as ChunkData;
-    const activation: ActivationData = {
-      v: 1,
-      chunkIds: [chunk.id],
-      trigger: "threshold",
-      at: 0,
-      messageTokens: chunk.messageTokens,
-    };
-    expect(
-      session.getBranch().some((entry) => entry.type === "custom" && entry.customType === OM_CHUNK),
-    ).toBe(false);
-    expect(line(renderer(), activation, true)).toContain("* 🔴 (10:00) User asked to fix auth bug");
+  });
+
+  it("drops late work on pause, keeps off requests and blocks direct tool calls", async () => {
+    const h = extension();
+    const held = deferred<string>();
+    h.registry.respond = () => held.promise;
+    await h.fire("session_start");
+    await h.toggle();
+    append(h.session, user("start"));
+    append(h.session, assistantText(textOf(7000)));
+    await h.fire("turn_end", h.boundary());
+    expect(h.registry.calls).toHaveLength(1);
+    await h.toggle();
+    held.resolve("<observations>* old</observations><thread-title>Late title</thread-title>");
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(h.pi.setSessionName).not.toHaveBeenCalled();
+    expect(replayState(h.session.getBranch()).chunks.size).toBe(0);
+    await expect(h.recall({ query: "start" })).rejects.toThrow(/off/);
+    expect(await h.fire("session_before_compact", { preparation: {} })).toBeUndefined();
+    expect(await h.fire("context_with_system", { messages: systemMessages() })).toBeUndefined();
   });
 });

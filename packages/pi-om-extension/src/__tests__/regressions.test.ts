@@ -46,7 +46,8 @@ describe("review regressions", () => {
     sessionRef = session;
     hostRef = host;
     append(session, user("start"));
-    om.startRun(host);
+
+    om.onIdle();
   });
 
   function activations(): number {
@@ -73,6 +74,9 @@ describe("review regressions", () => {
       await toolStep(om, session, host, 6_000);
       await om.settled();
     }
+    om.onIdle();
+    host.model = { ...host.model!, provider: "anthropic" };
+    await request_(om);
     expect(activations()).toBeGreaterThan(0);
   });
 
@@ -89,6 +93,9 @@ describe("review regressions", () => {
     const snapshot = om.snapshot(host);
     expect(registry.calls.length).toBeGreaterThan(1);
     expect(snapshot.status.mustBlock).toBe(false);
+    om.onIdle();
+    host.model = { ...host.model!, provider: "anthropic" };
+    await request_(om);
     expect(activations()).toBeGreaterThan(0);
   });
 
@@ -99,6 +106,9 @@ describe("review regressions", () => {
       await toolStep(om, session, host, 6_000);
       await om.settled();
     }
+    om.onIdle();
+    host.model = { ...host.model!, provider: "anthropic" };
+    await request_(om);
     expect(activations()).toBeGreaterThan(0);
   });
 
@@ -107,10 +117,13 @@ describe("review regressions", () => {
       await toolStep(om, session, host, 6_000);
       await om.settled();
     }
+    om.onIdle();
+    host.model = { ...host.model!, provider: "anthropic" };
+    await request_(om);
     expect(activations()).toBeGreaterThan(0);
     registry.auth.clear();
     const full = [...systemMessages(), ...contextMessages(session)];
-    const out = om.onSystem(full, host);
+    const out = await om.onSystem(full, host);
     const section = (out?.[0] as { sections?: Record<string, string> } | undefined)?.sections?.[
       OM_SECTION
     ];
@@ -122,9 +135,10 @@ describe("review regressions", () => {
     const held = deferred<string>();
     registry.respond = () => held.promise;
     await toolStep(om, session, host, 7_000);
+    const finished = om.settled();
     om.onTreeChange(host);
     held.resolve(OBSERVATION_RESPONSE);
-    await om.settled();
+    await finished;
     commit(
       session,
       om.onSettle({ contextEntries: session.buildSessionProjection().entries }, host),
@@ -138,6 +152,8 @@ describe("review regressions", () => {
       await toolStep(om, session, host, 6_000);
       await om.settled();
     }
+    om.onIdle();
+    host.model = { ...host.model!, provider: "anthropic" };
     const delta = { role: "system", content: "tool loadout changed", timestamp: 1 } as AgentMessage;
     const conversation = contextMessages(session);
     const full = [
@@ -146,7 +162,7 @@ describe("review regressions", () => {
       delta,
       ...conversation.slice(1),
     ];
-    const out = om.onSystem(full, host)!;
+    const out = (await om.onSystem(full, host))!;
     expect(out.filter((m) => (m as { role?: string }).role === "system")).toHaveLength(2);
     expect(out).toContain(delta);
   });
@@ -163,7 +179,7 @@ describe("review regressions", () => {
     controller.abort();
     expect(await compaction).toBeUndefined();
     expect(activations()).toBe(before);
-    // the next boundary commits activation and edits together
+    // The next boundary can repair earlier intent only.
     const drafts = await om.onTurnEnd(
       { contextEntries: session.buildSessionProjection().entries },
       host,
@@ -202,7 +218,8 @@ describe("review regressions", () => {
       om.onSettle({ contextEntries: session.buildSessionProjection().entries }, host),
     );
     append(session, user("continue"));
-    om.startRun(host);
+
+    om.onIdle();
     const sent = await request(om, session, host);
     expect(sent.some((m) => JSON.stringify(m).includes("secret tail result"))).toBe(true);
     expect(replayState(session.getBranch(), []).observedEntryIds.has(unseen)).toBe(false);
@@ -254,6 +271,9 @@ describe("review regressions", () => {
       await toolStep(om, session, host, 6_000);
       await om.settled();
     }
+    om.onIdle();
+    host.model = { ...host.model!, provider: "anthropic" };
+    await request_(om);
     // every in-context entry the stale chunk covered was re-observed and activated
     const state = replayState(session.getBranch());
     const stale = [...before.chunks.values()].find((chunk) => chunk.entryIds.includes(failed))!;
@@ -281,7 +301,7 @@ describe("review regressions", () => {
       const result = await om.onCompact(host);
       expect(result).toBeDefined();
       summaries.push(result!.summary);
-      session.appendCompaction(result!.summary, result!.firstKeptEntryId, 0);
+      session.appendCompaction(result!.summary, result!.firstKeptEntryId, 0, result!.details);
       om.onCompacted(host);
     }
     expect(new Set(summaries).size).toBe(2);
@@ -297,28 +317,28 @@ describe("review regressions", () => {
     expect(call.user).toMatch(/Output <observations> every time\.$/);
   });
 
-  it("sync observation gets the full extractor set and prior blocks", async () => {
+  it("sync observation retains only the prior title", async () => {
     const { buildObserverUserMessage } = await import("../observer.js");
-    const user = buildObserverUserMessage({
+    const prompt = buildObserverUserMessage({
       messages: [],
       activeObservations: "",
-      priorCurrentTask: "Primary: read all files",
       priorThreadTitle: "File reads",
-      previousObserverTokens: 1_000,
-      toolResultMaxTokens: 5_000,
+      previousObserverTokens: 1000,
+      toolResultMaxTokens: 5000,
     });
-    expect(user).toContain("- prior current-task: Primary: read all files");
-    expect(user).toContain("<current-task>\nPrimary: read all files\n</current-task>");
-    expect(user).toContain("<thread-title>\nFile reads\n</thread-title>");
-    expect(user).not.toContain("Output <observations> every time.");
+    expect(prompt).toContain("<thread-title>\nFile reads\n</thread-title>");
+    expect(prompt).not.toMatch(/current-task|suggested-response/);
   });
-
   it("the run's request stays raw through activation, and is edited once a newer request exists", async () => {
     const request = session.getBranch().find((e) => e.type === "message")!.id;
     for (let step = 0; step < 7; step += 1) {
       await toolStep(om, session, host, 6_000);
       await om.settled();
     }
+    om.onIdle();
+    host.model = { ...host.model!, provider: "anthropic" };
+    await request_(om);
+    host.model = { ...host.model!, provider: "openai-codex" };
     const state = replayState(session.getBranch());
     expect(state.observedEntryIds.has(request)).toBe(true);
     const projectedIds = () =>
@@ -335,7 +355,8 @@ describe("review regressions", () => {
     // next activation, so the new run's first request extends the last one (cache-stable).
     const lastOfRun1 = await request_(om);
     append(session, user("next task"));
-    om.startRun(host);
+
+    om.onIdle();
     const firstOfRun2 = await request_(om);
     expect(JSON.stringify(firstOfRun2.slice(0, lastOfRun1.length))).toBe(
       JSON.stringify(lastOfRun1),
@@ -346,6 +367,10 @@ describe("review regressions", () => {
       await toolStep(om, session, host, 6_000);
       await om.settled();
     }
+    om.onIdle();
+    host.model = { ...host.model!, provider: "anthropic" };
+    await request_(om);
+    commit(session, om.onSettle({ contextEntries: host.projection() }, host));
     expect(projectedIds().has(request)).toBe(false);
   });
 
@@ -368,7 +393,7 @@ describe("review regressions", () => {
       buffered: [chunk("live", ["a"]), chunk("stale", ["b", "gone"])],
     };
     const units = ["a", "b"].map((id) => describeUnit(id, "message", [user(id)], 10, true));
-    const text = renderObserverContext(state, true, liveBufferedChunks(state, units));
+    const text = renderObserverContext(state, liveBufferedChunks(state, units));
     expect(text).toContain("live fact");
     expect(text).not.toContain("stale fact");
   });
@@ -392,7 +417,8 @@ describe("review regressions", () => {
     }
     // a second run whose request is observed and deferred, then buffered chunks and a TTL gap
     append(session, user("second task"));
-    om.startRun(host);
+
+    om.onIdle();
     for (let step = 0; step < 3; step += 1) {
       await toolStep(om, session, host, 6_000);
       await om.settled();
@@ -403,7 +429,8 @@ describe("review regressions", () => {
       await om.onTurnEnd({ contextEntries: session.buildSessionProjection().entries }, host),
     );
     append(session, user("third task"));
-    om.startRun(host);
+
+    om.onIdle();
     const activationRequest = await request_(om);
     expect(om.events.some((e) => e.kind === "activate" && e.detail?.includes("ttl"))).toBe(true);
     const id = "after-activation";

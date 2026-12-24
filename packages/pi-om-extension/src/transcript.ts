@@ -11,6 +11,7 @@ import { formatTemporalGap, formatTemporalTimestamp } from "./upstream/date-util
  */
 export interface TranscriptOptions {
   toolResultMaxTokens: number;
+  entryIds?: string[];
   /** Cap for one reasoning block, in characters. */
   reasoningMaxChars?: number;
   timeZone?: string;
@@ -18,17 +19,8 @@ export interface TranscriptOptions {
   previousMessage?: AgentMessage;
 }
 
-interface Line {
-  date: string;
-  time: string;
-  title: string;
-  body: string;
-  alwaysShowTime: boolean;
-}
-
 const TOOL_ARG_STRING_PREVIEW = 400;
 const TOOL_ARGS_MAX_CHARS = 2_000;
-const DEFAULT_REASONING_MAX_CHARS = 2_000;
 
 function formatDate(ts: number, timeZone?: string): string {
   const parts = new Intl.DateTimeFormat("en-US", {
@@ -55,7 +47,7 @@ export function truncateByTokens(text: string, maxTokens: number): string {
   if (!text || maxTokens <= 0) return "";
   // A token is at least one character, so a prefix of `maxTokens * 8` characters bounds the
   // search without encoding a huge tool result on every probe.
-  if (text.length <= maxTokens) return text;
+
   const total = countTokens(text);
   if (total <= maxTokens) return text;
   let low = 0;
@@ -112,6 +104,8 @@ type Block = {
   name?: string;
   arguments?: unknown;
   redacted?: boolean;
+  hidden?: boolean;
+  id?: string;
 };
 
 function textOf(content: unknown, imagePlaceholder: () => string): string {
@@ -119,68 +113,144 @@ function textOf(content: unknown, imagePlaceholder: () => string): string {
   if (!Array.isArray(content)) return "";
   const parts: string[] = [];
   for (const block of content as Block[]) {
+    if (block?.redacted || block?.hidden) continue;
     if (block?.type === "text" && block.text) parts.push(block.text);
     else if (block?.type === "image") parts.push(imagePlaceholder());
   }
   return parts.join("\n");
 }
 
-function messageLines(
+/** Only the body is searchable. Never index renderer headings or provider metadata. */
+export interface Part {
+  title: string;
+  body: string;
+  echo?: boolean;
+  brief?: boolean;
+  reasoning?: boolean;
+  clipped?: boolean;
+}
+
+type Fields = Record<string, unknown>;
+function fields(value: unknown): Fields {
+  return value && typeof value === "object" ? (value as Fields) : {};
+}
+
+function delegation(name: string, args: Fields): Part[] {
+  const briefs: Part[] = [];
+  const add = (label: string, value: unknown) => {
+    if (typeof value === "string" && value) briefs.push({ title: label, body: value, brief: true });
+  };
+  if (name === "send_minion_message") {
+    add("to", args.to);
+    add("body", args.body);
+  } else if (name === "spawn" || name === "orchestrate") {
+    const tasks = Array.isArray(args.tasks) ? args.tasks : [args];
+    tasks.forEach((task, i) => {
+      const row = fields(task);
+      const label = `task[${i}]${typeof row.agent === "string" ? ` agent=${row.agent}` : ""}${typeof row.model === "string" ? ` model=${row.model}` : ""}`;
+      if (name === "orchestrate") add(`${label} description`, row.description);
+      add(label, row.task);
+    });
+  }
+  return briefs;
+}
+
+/** Pair task indexes with Pi Minions' actual result shapes, including partial rejection. */
+function assignments(name: string, details: Fields): string {
+  if (name === "spawn" && Array.isArray(details.minions))
+    return details.minions
+      .map((item, i) => {
+        const row = fields(item);
+        return `task[${i}] child=${row.id} ${row.name} ${row.status} ${row.model ?? ""}`;
+      })
+      .join("\n");
+  if (
+    name === "orchestrate" &&
+    Array.isArray(details.accepted) &&
+    Array.isArray(details.rejected)
+  ) {
+    const rejected = new Map(
+      details.rejected.map((item) => [fields(item).index, fields(item).reason]),
+    );
+    const accepted = [...details.accepted];
+    return Array.from(
+      { length: accepted.length + rejected.size },
+      (_, i) =>
+        `task[${i}] ${rejected.has(i) ? `rejected: ${rejected.get(i)}` : `child=${fields(accepted.shift()).childId}`}`,
+    ).join("\n");
+  }
+  return "";
+}
+function isEcho(name: string) {
+  return name === "om_recall" || name === "parent_recall";
+}
+
+export function messageParts(
   message: AgentMessage,
   options: TranscriptOptions,
-  images: { n: number },
-): Line[] {
-  const m = message as { role?: string; timestamp?: number } & Record<string, unknown>;
-  const ts = typeof m.timestamp === "number" ? m.timestamp : Date.now();
-  const date = formatDate(ts, options.timeZone);
-  const time = formatTime(ts, options.timeZone);
-  const lines: Line[] = [];
-  const push = (title: string, body: string, alwaysShowTime = false) => {
-    if (!body) return;
-    lines.push({ date, time, title, body, alwaysShowTime });
-  };
+  images = { n: 1 },
+): Part[] {
+  const m = message as unknown as Fields;
+  const parts: Part[] = [];
   const image = () => `[Image #${images.n++}]`;
-
+  const text = textOf(m.content, image);
   switch (m.role) {
     case "user":
-      push("User", textOf(m.content, image));
+      if (text) parts.push({ title: "User", body: text });
       break;
-    case "assistant": {
-      const reasoningMax = options.reasoningMaxChars ?? DEFAULT_REASONING_MAX_CHARS;
-      for (const block of (m.content as Block[] | undefined) ?? []) {
-        if (block.type === "text") push("Assistant", block.text ?? "");
-        else if (block.type === "thinking" && !block.redacted && block.thinking) {
-          const thinking = block.thinking;
-          push(
-            "Reasoning",
-            thinking.length > reasoningMax
-              ? `${thinking.slice(0, reasoningMax)}… [truncated]`
-              : thinking,
-          );
-        } else if (block.type === "toolCall")
-          push(`Tool Call ${block.name ?? "unknown"}`, formatToolArguments(block.arguments), true);
+    case "custom":
+      if (text) parts.push({ title: `Custom ${m.customType} (extension evidence)`, body: text });
+      break;
+    case "assistant":
+      for (const block of (Array.isArray(m.content) ? m.content : []) as Block[]) {
+        if (!block || block.redacted || block.hidden) continue;
+        if (block.type === "text" && block.text)
+          parts.push({ title: "Assistant", body: block.text });
+        if (block.type === "thinking" && block.thinking) {
+          const body = block.thinking.slice(0, options.reasoningMaxChars ?? 2000);
+          parts.push({
+            title: "Reasoning",
+            body,
+            reasoning: true,
+            clipped: body.length < block.thinking.length,
+          });
+        }
+        if (block.type === "toolCall") {
+          const name = block.name ?? "unknown";
+          const title = `Tool Call ${name} call=${block.id}`;
+          const briefs = delegation(name, fields(block.arguments));
+          if (briefs.length)
+            for (const brief of briefs) parts.push({ ...brief, title: `${title} ${brief.title}` });
+          else {
+            const body = formatToolArguments(block.arguments);
+            parts.push({
+              title,
+              body,
+              echo: isEcho(name),
+              clipped: /… \[\d+ chars\]|\{…\}|\[array\(/.test(body),
+            });
+          }
+        }
       }
       break;
-    }
-    case "toolResult": {
-      const body = textOf(m.content, image);
-      const capped = truncateByTokens(body || "[empty result]", options.toolResultMaxTokens);
-      push(`${m.isError ? "Tool Error" : "Tool Result"} ${String(m.toolName ?? "")}`, capped, true);
-      break;
-    }
+    case "toolResult":
     case "bashExecution": {
-      const output = truncateByTokens(String(m.output ?? ""), options.toolResultMaxTokens);
-      push("User Shell", `$ ${String(m.command ?? "")}\n${output}`.trim(), true);
+      const name = String(m.toolName ?? "");
+      const shell = m.role === "bashExecution";
+      const title = shell
+        ? "User Shell"
+        : `${m.isError ? "Tool Error" : "Tool Result"} ${name} call=${m.toolCallId}`;
+      const full = shell
+        ? `$ ${m.command}\n${m.output}`
+        : [assignments(name, fields(m.details)), text || "[empty result]"]
+            .filter(Boolean)
+            .join("\n");
+      const body = truncateByTokens(full, options.toolResultMaxTokens);
+      parts.push({ title, body, echo: isEcho(name), clipped: body !== full });
       break;
     }
-    case "custom":
-      push(`Custom ${String(m.customType ?? "message")}`, textOf(m.content, image));
-      break;
-    default:
-      // compaction and branch summaries are not observed: they are already summaries.
-      break;
   }
-  return lines;
+  return parts;
 }
 
 /** Whether a message is something the observer should see. */
@@ -226,26 +296,40 @@ export function formatTranscript(
   options: TranscriptOptions,
 ): string {
   const images = { n: 1 };
-  const out: string[] = [];
-  let previousDate: string | undefined;
-  let previousTime: string | undefined;
-  let previousMessage: AgentMessage | undefined = options.previousMessage;
-  for (const message of messages) {
-    const gap = temporalGapText(previousMessage, message);
-    if (gap) out.push(gap);
-    for (const line of messageLines(message, options, images)) {
-      if (line.date !== previousDate) {
-        out.push(`${line.date}:`);
-        previousDate = line.date;
-        previousTime = undefined;
-      }
-      const showTime = line.alwaysShowTime || line.time !== previousTime;
-      out.push(`${line.title}${showTime ? ` (${line.time})` : ""}: ${line.body}`);
-      previousTime = line.time;
-    }
-    previousMessage = message;
+  let previous = options.previousMessage;
+  let date = "";
+  const lines: { head: string; body: string }[] = [];
+  messages.forEach((message, i) => {
+    const gap = temporalGapText(previous, message);
+    previous = message;
+    const ts = (message as { timestamp?: number }).timestamp ?? Date.now();
+    const day = formatDate(ts, options.timeZone);
+    const time = formatTime(ts, options.timeZone);
+    const id = options.entryIds?.[i];
+    messageParts(message, options, images).forEach((part, index) => {
+      const source = id ? `[entry ${id} part ${index}] ` : "";
+      const head = `${!index && gap ? `${gap}\n` : ""}${day !== date ? `${day}:\n` : ""}${source}${part.title} (${time}): `;
+      date = day;
+      const body =
+        part.brief && part.body.length > 6000
+          ? `${part.body.slice(0, 6000)}… [truncated; page source]`
+          : part.body + (part.reasoning && part.clipped ? "… [truncated]" : "");
+      lines.push({ head, body });
+    });
+  });
+  // Share the remaining budget across bodies, returning spare space from short
+  // lines first. A large early read must never crowd out the last assignment.
+  const budget = 12_000;
+  const ordered = lines
+    .map((line) => ({ line, cost: countTokens(line.body) }))
+    .sort((a, b) => a.cost - b.cost);
+  let left = budget - countTokens(lines.map((l) => l.head).join("\n"));
+  for (const [i, { line, cost }] of ordered.entries()) {
+    const share = Math.floor(left / (ordered.length - i));
+    if (cost > share) line.body = truncateByTokens(line.body, Math.max(24, share));
+    left -= Math.min(cost, Math.max(24, share));
   }
-  return out.join("\n");
+  return truncateByTokens(lines.map((line) => line.head + line.body).join("\n"), budget);
 }
 
 export interface TranscriptImage {
@@ -264,8 +348,14 @@ export function collectImages(messages: readonly AgentMessage[], limit: number):
     const m = message as { role?: string; content?: unknown };
     if (m.role !== "user" && m.role !== "toolResult" && m.role !== "custom") continue;
     if (!Array.isArray(m.content)) continue;
-    for (const block of m.content as { type?: string; data?: unknown; mimeType?: unknown }[]) {
-      if (block?.type !== "image" || typeof block.data !== "string") continue;
+    for (const block of m.content as (Block & { data?: unknown; mimeType?: unknown })[]) {
+      if (
+        block?.hidden ||
+        block?.redacted ||
+        block?.type !== "image" ||
+        typeof block.data !== "string"
+      )
+        continue;
       if (out.length >= limit) return out;
       out.push({
         type: "image",
