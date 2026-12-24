@@ -9,8 +9,14 @@ import type {
 import { describe, expect, it, vi } from "vitest";
 
 import piObservationalMemory from "../index.js";
-import { type ActivationData, type ChunkData, OM_ACTIVATION, OM_CHUNK } from "../state.js";
-import { registerRenderers } from "../ui.js";
+import {
+  type ActivationData,
+  type ChunkData,
+  OM_ACTIVATION,
+  OM_CHUNK,
+  replayState,
+} from "../state.js";
+import { formatStatusReport, registerRenderers } from "../ui.js";
 import {
   append,
   assistantToolCall,
@@ -248,5 +254,43 @@ describe("activation transcript", () => {
       session.getBranch().some((entry) => entry.type === "custom" && entry.customType === OM_CHUNK),
     ).toBe(false);
     expect(line(renderer(), activation, true)).toContain("* 🔴 (10:00) User asked to fix auth bug");
+  });
+
+  it("/om counts live buffered chunks rather than stale stored ones", () => {
+    const state = {
+      ...replayState([]),
+      buffered: [
+        { ...chunk("stale-a", 10), entryIds: ["gone"] },
+        { ...chunk("stale-b", 10), entryIds: ["gone-too"] },
+      ],
+    };
+    const report = formatStatusReport(
+      {
+        sessionId: "s",
+        mode: { kind: "active" } as never,
+        state,
+        status: {
+          pendingTokens: 0,
+          unbufferedTokens: 0,
+          unobserved: [],
+          unbuffered: [],
+          threshold: 30_000,
+          blockAfter: 60_000,
+          shouldObserve: false,
+          inBand: false,
+          mustBlock: false,
+          canActivate: false,
+          observationTokens: 0,
+          liveChunks: 1,
+        },
+        bufferInFlight: false,
+        reflectionInFlight: false,
+        models: [],
+      },
+      [],
+      undefined,
+    );
+    expect(report).toContain("buffered chunks: 1");
+    expect(report).not.toContain("buffered chunks: 2");
   });
 });

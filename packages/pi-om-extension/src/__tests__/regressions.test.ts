@@ -285,6 +285,7 @@ describe("review regressions", () => {
       summaries.push(result!.summary);
       session.appendCompaction(result!.summary, result!.firstKeptEntryId, 0);
       om.onCompacted(host);
+      expect(await om.onCompact(host)).toBeUndefined();
     }
     expect(new Set(summaries).size).toBe(2);
   });

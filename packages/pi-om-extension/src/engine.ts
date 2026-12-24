@@ -73,7 +73,7 @@ export function describeUnit(
 export interface OMStatus {
   /** Unobserved observable message tokens in context (buffered or not). */
   pendingTokens: number;
-  /** Pending tokens not covered by a buffered chunk. */
+  /** Pending tokens not covered by a live buffered chunk. */
   unbufferedTokens: number;
   unobserved: ContextUnit[];
   unbuffered: ContextUnit[];
@@ -86,6 +86,8 @@ export interface OMStatus {
   mustBlock: boolean;
   canActivate: boolean;
   observationTokens: number;
+  /** Buffered chunks live on the active branch (stale or superseded chunks excluded). */
+  liveChunks: number;
 }
 
 export function computeStatus(
@@ -93,11 +95,9 @@ export function computeStatus(
   state: OMState,
   config: ResolvedOMConfig,
 ): OMStatus {
-  const unobserved = units.filter(
-    (unit) => unit.observable && !state.observedEntryIds.has(unit.entryId),
-  );
-  const liveBuffered = new Set(liveBufferedChunks(state, units).flatMap((chunk) => chunk.entryIds));
-  const unbuffered = unobserved.filter((unit) => !liveBuffered.has(unit.entryId));
+  const coverage = liveCoverage(state, units);
+  const unobserved = coverage.unobserved;
+  const unbuffered = coverage.unbuffered;
   const pendingTokens = sum(unobserved);
   const unbufferedTokens = sum(unbuffered);
   const threshold = config.messageTokens;
@@ -114,6 +114,7 @@ export function computeStatus(
     mustBlock: pendingTokens >= blockAfter,
     canActivate: activatableChunks(state, units).length > 0,
     observationTokens: state.observationTokens,
+    liveChunks: coverage.chunks.length,
   };
 }
 
@@ -157,23 +158,107 @@ export function selectSafePrefix(units: readonly ContextUnit[]): ContextUnit[] {
   return units.slice(0, safeLength);
 }
 
+export interface LiveCoverage {
+  /** Live buffered chunks in branch order; every entry is owned by at most one chunk. */
+  chunks: ChunkData[];
+  /** Entry ids covered by those live chunks. */
+  bufferedEntryIds: Set<string>;
+  /** Observable entries not covered by activated chunks, in branch order. */
+  unobserved: ContextUnit[];
+  /** Unobserved observable entries not covered by a live buffered chunk. */
+  unbuffered: ContextUnit[];
+  /**
+   * Entries still visible from a chunk that lost an entry and that no live chunk covers yet.
+   * Later chunks wait for these older remainders to be re-observed.
+   */
+  staleRemainder: ContextUnit[];
+}
+
 /**
- * Buffered chunks still valid for this context: every entry they cover is in context and
+ * The one branch-relative view of buffered coverage and order used by status, scheduling,
+ * activation and compaction. A chunk is live only while every entry it covers is observable
+ * in the current context. Overlapping chunks resolve newest-first so a stale chunk whose
+ * omitted entry is restored with a non-null `context_edit` cannot revive beside its
+ * re-observed replacement (duplicate coverage). Surviving chunks are ordered by their
+ * earliest entry on the active branch, not creation time, so an older stale remainder is
+ * published before later chunks.
+ */
+export function liveCoverage(state: OMState, units: readonly ContextUnit[]): LiveCoverage {
+  const observableIndex = new Map<string, number>();
+  units.forEach((unit, index) => {
+    if (unit.observable) observableIndex.set(unit.entryId, index);
+  });
+
+  const claimed = new Set<string>();
+  const staleMissing: ChunkData[] = [];
+  const selected: { index: number; order: number }[] = [];
+  for (let index = state.buffered.length - 1; index >= 0; index -= 1) {
+    const chunk = state.buffered[index]!;
+    if (!chunk.entryIds.every((id) => observableIndex.has(id))) {
+      staleMissing.push(chunk);
+      continue;
+    }
+    if (chunk.entryIds.some((id) => claimed.has(id))) continue;
+    for (const id of chunk.entryIds) claimed.add(id);
+    let order = Number.POSITIVE_INFINITY;
+    for (const id of chunk.entryIds) {
+      const position = observableIndex.get(id)!;
+      if (position < order) order = position;
+    }
+    selected.push({ index, order });
+  }
+  selected.sort((a, b) => a.order - b.order || a.index - b.index);
+  const chunks = selected.map(({ index }) => state.buffered[index]!);
+
+  const unobserved = units.filter(
+    (unit) => unit.observable && !state.observedEntryIds.has(unit.entryId),
+  );
+  const unbuffered = unobserved.filter((unit) => !claimed.has(unit.entryId));
+  const unbufferedById = new Map(unbuffered.map((unit) => [unit.entryId, unit]));
+  const seenRemainder = new Set<string>();
+  const staleRemainder: ContextUnit[] = [];
+  for (const chunk of staleMissing) {
+    for (const id of chunk.entryIds) {
+      if (seenRemainder.has(id)) continue;
+      const unit = unbufferedById.get(id);
+      if (!unit) continue;
+      seenRemainder.add(id);
+      staleRemainder.push(unit);
+    }
+  }
+  return { chunks, bufferedEntryIds: claimed, unobserved, unbuffered, staleRemainder };
+}
+
+/**
+ * Live buffered chunks in branch order: every entry they cover is in context and
  * observable. A chunk that lost an entry (Pi omitted a retried error response, another
  * extension edited it out, a compaction cut through it, or it was computed on another
  * branch) is stale. Its remaining entries count as unbuffered again and get re-observed,
- * so nothing is stranded.
+ * so nothing is stranded. A chunk superseded by newer overlapping coverage stays stale.
  */
 export function liveBufferedChunks(state: OMState, units: readonly ContextUnit[]): ChunkData[] {
-  const observable = new Set(units.filter((unit) => unit.observable).map((unit) => unit.entryId));
-  return state.buffered.filter((chunk) => chunk.entryIds.every((id) => observable.has(id)));
+  return liveCoverage(state, units).chunks;
 }
 
-/** Live buffered chunks, in order, up to the first one that covers an unread entry. */
+/**
+ * Live buffered chunks, in branch order, up to the first unread entry or older uncovered
+ * observable entry. The gap guard keeps a later chunk from publishing before an older stale
+ * remainder has been re-observed.
+ */
 export function activatableChunks(state: OMState, units: readonly ContextUnit[]): ChunkData[] {
+  const coverage = liveCoverage(state, units);
+  const positions = new Map(units.map((unit, index) => [unit.entryId, index]));
   const unread = new Set(units.filter((unit) => !unit.read).map((unit) => unit.entryId));
+  const remainderPositions = coverage.staleRemainder
+    .map((unit) => positions.get(unit.entryId))
+    .filter((position): position is number => position !== undefined);
   const ready: ChunkData[] = [];
-  for (const chunk of liveBufferedChunks(state, units)) {
+  for (const chunk of coverage.chunks) {
+    const chunkPositions = chunk.entryIds
+      .map((id) => positions.get(id))
+      .filter((position): position is number => position !== undefined);
+    const last = chunkPositions.length > 0 ? Math.max(...chunkPositions) : -1;
+    if (remainderPositions.some((position) => position < last)) break;
     if (chunk.entryIds.some((id) => unread.has(id))) break;
     ready.push(chunk);
   }

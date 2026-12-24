@@ -17,6 +17,7 @@ import {
   decideReflection,
   describeUnit,
   liveBufferedChunks,
+  liveCoverage,
   type OMStatus,
   selectActivationCount,
   selectReflectionSlice,
@@ -539,16 +540,19 @@ export class SessionOM {
     const state = this.state(host);
     if (!hasActiveMemory(state)) return undefined;
     const units = this.units(projection);
-    const firstUnobserved = units.find(
-      (unit) => unit.observable && !state.observedEntryIds.has(unit.entryId),
-    );
-    const keep = firstUnobserved ?? units.at(-1);
+    const keep = this.compactionKeep(units, state);
+    if (!keep) return undefined;
+    // Pi finds the new compaction entry by its summary text. If the keep boundary did not
+    // move since the last compaction on this branch, yield to Pi instead of writing a
+    // duplicate summary (and a possible compaction loop).
+    if (this.lastCompactionKeep(host) === keep.entryId) return undefined;
+    const keepIndex = units.indexOf(keep);
     // The protected run request must survive compaction: carry it verbatim in the summary
     // when the kept range starts after it.
     const requestId = protectedRequestId(projection);
     const requestIndex = units.findIndex((unit) => unit.entryId === requestId);
     const request =
-      requestIndex >= 0 && keep && requestIndex < units.indexOf(keep)
+      requestIndex >= 0 && requestIndex < keepIndex
         ? units[requestIndex]!.messages.map((message) => {
             const content = (message as { content?: unknown }).content;
             return typeof content === "string"
@@ -561,13 +565,48 @@ export class SessionOM {
                 : "";
           }).join("\n")
         : undefined;
-    if (!keep) return undefined;
     this.record("compaction", startedAt, host);
     return {
       firstKeptEntryId: keep.entryId,
       // Unique per compaction: Pi finds the new compaction entry by its summary text.
       summary: `Earlier conversation in this session (before entry ${keep.entryId}) is preserved in observational memory, generation ${state.generation}, ${state.activated.length} activated chunks (the observational-memory system section). Raw messages remain available through om_recall.${request ? `\n\nThe user's current request, verbatim:\n<current-request>\n${request}\n</current-request>` : ""}`,
     };
+  }
+
+  /**
+   * Branch-relative boundary for Pi's kept raw tail. Starts at the first unobserved unit
+   * from the live coverage calculation, then moves earlier as needed so an incomplete tool
+   * exchange (a result whose call would be summarized away) stays whole. Protected request
+   * and unread results are at or after this boundary, so they remain visible raw.
+   */
+  private compactionKeep(units: readonly ContextUnit[], state: OMState): ContextUnit | undefined {
+    const coverage = liveCoverage(state, units);
+    const firstUnobserved = coverage.unobserved[0];
+    let keepIndex = firstUnobserved ? units.indexOf(firstUnobserved) : units.length - 1;
+    if (keepIndex < 0) return units.at(-1);
+    while (keepIndex > 0) {
+      const callsBefore = new Set<string>();
+      for (let index = 0; index < keepIndex; index += 1) {
+        for (const id of units[index]!.toolCallIds) callsBefore.add(id);
+      }
+      const splitsPair = units
+        .slice(keepIndex)
+        .some((unit) => unit.toolResultIds.some((id) => callsBefore.has(id)));
+      if (!splitsPair) break;
+      keepIndex -= 1;
+    }
+    return units[keepIndex];
+  }
+
+  /** First kept entry of the latest compaction on the active branch, if any. */
+  private lastCompactionKeep(host: Host): string | undefined {
+    const branch = host.branch();
+    for (let index = branch.length - 1; index >= 0; index -= 1) {
+      const entry = branch[index]!;
+      if (entry.type !== "compaction") continue;
+      return (entry as { firstKeptEntryId?: string }).firstKeptEntryId;
+    }
+    return undefined;
   }
 
   /** `session_compact`: the compaction landed, so pending activations can be written now. */
