@@ -8,6 +8,7 @@ import { installSessionTimeout, resolveEffectiveTimeout } from "./session-timeou
 import { applyStepLimit } from "./step-limit.js";
 import { SubsessionManager } from "./subsessions/manager.js";
 import { getTempSessionPath } from "./subsessions/paths.js";
+import type { ParentToolRef } from "./subsessions/types.js";
 import type { AgentTree } from "./tree.js";
 import type { AgentConfig, AgentStatus, SpawnResult } from "./types.js";
 import { emptyUsage } from "./types.js";
@@ -84,7 +85,7 @@ export async function runMinionSession(
     extraTools?: string[];
     /** Task-local grant cleanup bound to this child's lifetime. */
     onDispose?: () => void | Promise<void>;
-    parentToolNames?: string[];
+    parentToolNames?: readonly ParentToolRef[];
     toolSyncEnabled?: boolean;
     toolSyncMaxWait?: number;
     parentModel?: Model<Api>;

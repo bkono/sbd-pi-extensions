@@ -234,6 +234,15 @@ function createManager(session: FakeChildSession, cwd: string) {
   });
 }
 
+function parentTool(
+  name: string,
+  path: string,
+  source = "local",
+  scope = "user",
+): { name: string; sourceInfo: { path: string; source: string; scope: string } } {
+  return { name, sourceInfo: { path, source, scope } };
+}
+
 function startOptions(id: string, cwd: string): CreateMinionSessionOptions {
   return {
     id,
@@ -822,6 +831,66 @@ describe("SubsessionManager start/wait lifecycle", () => {
     expect(session.getActiveToolNames()).not.toContain("om_recall");
   });
 
+  it("does not wait for Pi built-in or built-in extension tools during tool sync", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "pi-minions-builtin-sync-"));
+    const session = new FakeChildSession(["read", "bash"]);
+    const manager = createManager(session, cwd);
+    const polls = vi.spyOn(session, "getAllTools");
+    spyLogger();
+
+    const started = Date.now();
+    await manager.startChild({
+      ...startOptions("child-builtin-sync", cwd),
+      parentToolNames: [
+        parentTool("read", "builtin:read", "builtin"),
+        parentTool("bash", "builtin:bash", "builtin"),
+        parentTool("powershell", "builtin:powershell", "builtin"),
+        parentTool("codemode", "builtin:codemode", "builtin"),
+        parentTool("tool_search", "builtin:tool-search", "builtin"),
+      ],
+      toolSyncEnabled: true,
+      toolSyncMaxWait: 5000,
+    });
+
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(polls).not.toHaveBeenCalled();
+    expect(logs.some((entry) => entry.msg === "async-tools-timeout")).toBe(false);
+  });
+
+  it("waits for a genuine delayed extension tool but skips built-in, excluded and parent-only sources", async () => {
+    setContribution({ source: "pi-om-extension", parentOnlyTools: ["om_recall"] });
+    spyLogger();
+    const cwd = mkdtempSync(join(tmpdir(), "child-delayed-source-"));
+    const session = new FakeChildSession(["read", "bash"]);
+    const manager = createManager(session, cwd);
+    const polls = vi.spyOn(session, "getAllTools");
+    const registerDelayed = setTimeout(() => session.registerTool("delayed_tool"), 100);
+
+    try {
+      await manager.startChild({
+        ...startOptions("child-delayed-source", cwd),
+        parentToolNames: [
+          parentTool("read", "builtin:read", "builtin"),
+          parentTool("codemode", "builtin:codemode", "builtin"),
+          parentTool("tool_search", "builtin:tool-search", "builtin"),
+          parentTool("spawn", join(cwd, "packages/pi-minions/index.ts")),
+          parentTool("om_recall", join(cwd, "extensions/pi-om-extension.ts")),
+          parentTool("delayed_tool", join(cwd, "extensions/delayed-extension.ts"), "auto"),
+        ],
+        toolSyncEnabled: true,
+        toolSyncMaxWait: 2_000,
+      });
+    } finally {
+      clearTimeout(registerDelayed);
+    }
+
+    expect(polls.mock.calls.length).toBeGreaterThanOrEqual(1);
+    expect(logs.some((entry) => entry.msg === "async-tools-timeout")).toBe(false);
+    expect(session.getActiveToolNames()).toContain("delayed_tool");
+    expect(session.getActiveToolNames()).not.toContain("om_recall");
+    expect(session.getActiveToolNames()).not.toContain("spawn");
+  });
+
   it("applies trailing turn_end and usage before committing idle", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "pi-minions-trail-turn-"));
     const session = new TrailingEventSession();
@@ -1324,7 +1393,16 @@ describe("isolated real child sessions", () => {
               : agentConfig,
           kind: launchPath === "orchestrate" ? "orchestrated" : undefined,
           parentModel: syntheticModel(faux),
-          parentToolNames: ["read", "bash", "spawn", "halt", "om_recall", "probe_tool"],
+          parentToolNames: [
+            parentTool("read", "builtin:read", "builtin"),
+            parentTool("bash", "builtin:bash", "builtin"),
+            parentTool("codemode", "builtin:codemode", "builtin"),
+            parentTool("tool_search", "builtin:tool-search", "builtin"),
+            parentTool("spawn", join(root, "packages/pi-minions/index.ts")),
+            parentTool("halt", join(root, "packages/pi-minions/index.ts")),
+            parentTool("om_recall", join(agentDir, "extensions", "pi-om-extension.ts")),
+            parentTool("probe_tool", join(agentDir, "extensions", "probe-extension.ts"), "auto"),
+          ],
           extraTools:
             launchPath === "orchestrate"
               ? ["om_recall", "probe_tool", "list_minion_peers", "send_minion_peer"]

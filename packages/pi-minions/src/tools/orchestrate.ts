@@ -35,6 +35,7 @@ import { formatOrchestrateText } from "../renderers/orchestrate.js";
 import { installSessionTimeout, resolveEffectiveTimeout } from "../session-timeout.js";
 import { applyStepLimit } from "../step-limit.js";
 import type { SubsessionManager } from "../subsessions/manager.js";
+import type { ParentToolRef } from "../subsessions/types.js";
 import { TASK_TYPES } from "../task-types.js";
 import { type AgentTree, isTerminalStatus } from "../tree.js";
 import {
@@ -223,7 +224,7 @@ function startRegisteredChild(
   ctx: ExtensionContext,
   group: { groupId: string; cwd: string },
   toolCallId: string,
-  parentToolNames: string[],
+  parentToolNames: readonly ParentToolRef[],
   child: RegisteredChild,
   piConfig: ResolvedConfig,
   contributions: MinionsContributions,
@@ -576,7 +577,10 @@ export function orchestrate(deps: OrchestrateDeps) {
       tree.setLifecycleEpoch(child.id, child.lifecycleId, epoch);
     }
 
-    const parentToolNames = deps.pi.getAllTools().map((tool) => tool.name);
+    const parentToolNames = deps.pi.getAllTools().map((tool) => ({
+      name: tool.name,
+      sourceInfo: tool.sourceInfo,
+    }));
     for (const child of registered) {
       // Registration is done. Start is detached; tool AbortSignal does not abort children.
       void startRegisteredChild(
