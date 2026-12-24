@@ -22,11 +22,15 @@
     {
       "text": "Pi PR #26 at 4e3835d integrates .1/.2/.3/.5, 432 files 2416 tests green, lint/typecheck, gates1. .7 and .8 implementing on 4e3835d in w7,w8; .9 installed terminal harness on workflow c095166 with Pi ed9f4b5 in w9. .6 correcting durable grant scope and reasoning comparison, .10 fixing pending launch revocation and cross-parent discovery. Worktrees/logs in /tmp/opencode/om2.S0sOFL.",
       "timestamp": "2026-12-23T23:52:58Z"
+    },
+    {
+      "text": "PR #26 now add9a75 including .6 and .10. Lint/typecheck and 2496 tests passed in gates10. Initial .6 merge gate timing test hit 338ms vs 250ms; same tree passed isolated and full two-worker run, gates6. .7 replaces wall clock with held-call ordering proof.",
+      "timestamp": "2026-12-24T00:04:47Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "Pi OM: explicit parent sessions, safe publication and scoped Minion recall across the SBD workflow",
   "type": "epic",
-  "updated_at": "2026-12-23T23:52:58Z"
+  "updated_at": "2026-12-24T00:04:47Z"
 }
