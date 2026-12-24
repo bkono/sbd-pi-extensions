@@ -158,6 +158,96 @@ export function selectSafePrefix(units: readonly ContextUnit[]): ContextUnit[] {
   return units.slice(0, safeLength);
 }
 
+/**
+ * Expand a visible/retained entry set to whole tool exchanges: any call or result entry
+ * linked by a tool call id keeps the entire exchange (including every call/result in a
+ * multi-call assistant message) visible together. Exported so checkpoint recovery (.12)
+ * and every projection, compaction and edit decision share the same pair-retention rule.
+ */
+export function retainToolExchangePairs(
+  units: readonly ContextUnit[],
+  retainedEntryIds: ReadonlySet<string>,
+): Set<string> {
+  const parent = units.map((_, index) => index);
+  const find = (index: number): number => {
+    let current = index;
+    while (parent[current]! !== current) {
+      parent[current] = parent[parent[current]!]!;
+      current = parent[current]!;
+    }
+    return current;
+  };
+  const union = (a: number, b: number): void => {
+    const rootA = find(a);
+    const rootB = find(b);
+    if (rootA !== rootB) parent[rootB] = rootA;
+  };
+  const callOwner = new Map<string, number>();
+  const resultOwner = new Map<string, number>();
+  units.forEach((unit, index) => {
+    for (const id of unit.toolCallIds) {
+      const owner = callOwner.get(id);
+      if (owner === undefined) callOwner.set(id, index);
+      else union(owner, index);
+    }
+    for (const id of unit.toolResultIds) {
+      const owner = resultOwner.get(id);
+      if (owner === undefined) resultOwner.set(id, index);
+      else union(owner, index);
+    }
+  });
+  for (const [id, callIndex] of callOwner) {
+    const resultIndex = resultOwner.get(id);
+    if (resultIndex !== undefined) union(callIndex, resultIndex);
+  }
+  const groups = new Map<number, number[]>();
+  units.forEach((_, index) => {
+    const root = find(index);
+    const group = groups.get(root);
+    if (group) group.push(index);
+    else groups.set(root, [index]);
+  });
+  const retained = new Set(retainedEntryIds);
+  for (const indices of groups.values()) {
+    if (!indices.some((index) => retainedEntryIds.has(units[index]!.entryId))) continue;
+    for (const index of indices) retained.add(units[index]!.entryId);
+  }
+  return retained;
+}
+
+/**
+ * Split branch-ordered candidate units at intervals covered by live buffered chunks. A new
+ * observation cannot span an existing live chunk's entries merely because filtering removed
+ * those covered entries from the candidate list.
+ */
+export function splitAtLiveCoverage(
+  selected: readonly ContextUnit[],
+  units: readonly ContextUnit[],
+  coverage: LiveCoverage,
+): ContextUnit[][] {
+  if (selected.length === 0) return [];
+  const positions = new Map(units.map((unit, index) => [unit.entryId, index]));
+  const covered = [...coverage.bufferedEntryIds]
+    .map((id) => positions.get(id))
+    .filter((position): position is number => position !== undefined)
+    .sort((a, b) => a - b);
+  const runs: ContextUnit[][] = [];
+  let current: ContextUnit[] = [];
+  let previous = -1;
+  for (const unit of selected) {
+    const position = positions.get(unit.entryId);
+    if (position === undefined) continue;
+    if (current.length > 0 && covered.some((at) => at > previous && at < position)) {
+      runs.push(current);
+      current = [];
+    }
+    current.push(unit);
+    previous = position;
+  }
+  if (current.length > 0) runs.push(current);
+  return runs;
+}
+
 export interface LiveCoverage {
   /** Live buffered chunks in branch order; every entry is owned by at most one chunk. */
   chunks: ChunkData[];

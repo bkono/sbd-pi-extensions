@@ -1,3 +1,4 @@
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { SessionManager } from "@earendil-works/pi-coding-agent";
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -62,6 +63,35 @@ function observableUnits(session: SessionManager): ContextUnit[] {
     .map((entry) =>
       describeUnit(entry.sourceEntry.id, entry.sourceEntry.type, entry.messages, 1, true),
     );
+}
+
+function assistantToolCalls(ids: string[]): AgentMessage {
+  const base = assistantToolCall(ids[0]!, "read", { path: `${ids[0]}.ts` }) as unknown as {
+    content: unknown[];
+  };
+  return {
+    ...base,
+    content: ids.map((id) => ({
+      type: "toolCall",
+      id,
+      name: "read",
+      arguments: { path: `${id}.ts` },
+    })),
+  } as AgentMessage;
+}
+
+function seededChunk(id: string, entryIds: string[]): ChunkData {
+  return {
+    v: 1,
+    id,
+    observations: `* 🔴 (10:00) ${id}`,
+    observationTokens: 5,
+    messageTokens: 10,
+    entryIds,
+    range: `${entryIds[0]}:${entryIds.at(-1)}`,
+    createdAt: 0,
+    model: "m",
+  };
 }
 
 describe("live ordered chunk coverage", () => {
@@ -323,7 +353,182 @@ describe("live ordered chunk coverage", () => {
     expect(visible.some((m) => (m as { role?: string }).role === "toolResult")).toBe(true);
     expect(JSON.stringify(visible)).toContain("UNREAD_RESULT_BODY");
     expect(JSON.stringify(visible)).toContain("CORRECTION: keep this protected request");
+
+    // The next actual request and boundary edits keep the observed call visible beside the
+    // unread result that compaction kept raw.
+    const next = await request(fresh, session, host);
+    const nextJson = JSON.stringify(next);
+    expect(nextJson).toContain('"id":"pair-1"');
+    expect(nextJson).toContain("UNREAD_RESULT_BODY");
+    const drafts = await fresh.onTurnEnd(
+      { contextEntries: session.buildSessionProjection().entries },
+      host,
+    );
+    expect(
+      drafts.some((draft) => draft.type === "context_edit" && draft.targetId === callEntry),
+    ).toBe(false);
+    commit(session, drafts);
+    const afterEdit = session.buildSessionProjection().entries;
+    expect(
+      afterEdit.some((entry) => entry.sourceEntry.id === callEntry && entry.messages.length > 0),
+    ).toBe(true);
+    expect(
+      afterEdit.some((entry) => entry.sourceEntry.id === resultEntry && entry.messages.length > 0),
+    ).toBe(true);
+    expect(
+      session
+        .getBranch()
+        .some((entry) => entry.type === "context_edit" && entry.targetId === callEntry),
+    ).toBe(false);
+    const after = await request(fresh, session, host);
+    expect(JSON.stringify(after)).toContain('"id":"pair-1"');
+    expect(JSON.stringify(after)).toContain("UNREAD_RESULT_BODY");
+
     fresh.dispose();
     expect(resultEntry).toBeTruthy();
+  });
+
+  it("retains a whole multi-call exchange across projection and boundary edits", async () => {
+    const callEntry = append(session, assistantToolCalls(["c1", "c2"]));
+    const result1 = append(session, toolResult("c1", "read", "MULTI_RESULT_ONE"));
+    const result2 = append(session, toolResult("c2", "read", "MULTI_RESULT_TWO"));
+    session.appendCustomEntry(OM_CHUNK, {
+      ...seededChunk("seeded", [callEntry, result1]),
+      observations: "* 🔴 (10:00) Seen multi-call head",
+    } satisfies ChunkData);
+    session.appendCustomEntry(OM_ACTIVATION, {
+      v: 1,
+      chunkIds: ["seeded"],
+      trigger: "threshold",
+      at: 0,
+      messageTokens: 10,
+    });
+    const fresh = new SessionOM(session.getSessionId(), config());
+    const compaction = await fresh.onCompact(host);
+    expect(compaction).toBeDefined();
+    expect(compaction!.firstKeptEntryId).toBe(callEntry);
+    session.appendCompaction(compaction!.summary, compaction!.firstKeptEntryId, 0);
+    fresh.onCompacted(host);
+
+    const sent = await request(fresh, session, host);
+    const sentJson = JSON.stringify(sent);
+    expect(sentJson).toContain('"id":"c1"');
+    expect(sentJson).toContain('"id":"c2"');
+    expect(sentJson).toContain("MULTI_RESULT_ONE");
+    expect(sentJson).toContain("MULTI_RESULT_TWO");
+    const drafts = await fresh.onTurnEnd(
+      { contextEntries: session.buildSessionProjection().entries },
+      host,
+    );
+    expect(
+      drafts.some(
+        (draft) =>
+          draft.type === "context_edit" &&
+          (draft.targetId === callEntry || draft.targetId === result1),
+      ),
+    ).toBe(false);
+    commit(session, drafts);
+    const projectedIds = new Set(
+      session
+        .buildSessionProjection()
+        .entries.filter((entry) => entry.messages.length > 0)
+        .map((entry) => entry.sourceEntry.id),
+    );
+    expect(projectedIds.has(callEntry)).toBe(true);
+    expect(projectedIds.has(result1)).toBe(true);
+    expect(projectedIds.has(result2)).toBe(true);
+    const again = JSON.stringify(await request(fresh, session, host));
+    expect(again).toContain("MULTI_RESULT_ONE");
+    expect(again).toContain("MULTI_RESULT_TWO");
+    fresh.dispose();
+  });
+
+  it("splits background observations at live covered intervals and publishes in branch order", async () => {
+    const a = append(session, user(textOf(1_200)));
+    const b = append(session, assistantText(textOf(1_200)));
+    await bufferBoundary();
+    const c = append(session, user(textOf(1_200)));
+    const d = append(session, assistantText(textOf(1_200)));
+    await bufferBoundary();
+    const before = replayState(session.getBranch());
+    expect(before.buffered.map((chunk) => chunk.entryIds)).toEqual([
+      [a, b],
+      [c, d],
+    ]);
+    const older = before.buffered[0]!;
+    const later = before.buffered[1]!;
+
+    session.appendContextEdit(b, null);
+    const e = append(session, user(textOf(60)));
+    const f = append(session, assistantText(textOf(60)));
+    await bufferBoundary();
+    // The old remainder `a` was observed alone, never crossing live [c,d].
+    const one = replayState(session.getBranch());
+    const remainder = one.buffered.find((chunk) => chunk.id !== older.id && chunk.id !== later.id)!;
+    expect(remainder.entryIds).toEqual([a]);
+    // Commit the next background chunk for [e,f] as well; no stall after the first segment.
+    commit(
+      session,
+      om.onSettle({ contextEntries: session.buildSessionProjection().entries }, host),
+    );
+    await om.settled();
+    const two = replayState(session.getBranch());
+    const tail = two.buffered.find(
+      (chunk) => chunk.id !== older.id && chunk.id !== later.id && chunk.id !== remainder.id,
+    )!;
+    expect(tail.entryIds).toEqual([e, f]);
+    expect(
+      liveBufferedChunks(two, observableUnits(session)).map((chunk) => chunk.entryIds),
+    ).toEqual([[a], [c, d], [e, f]]);
+
+    // Activate with no retained-tail bias so all three live chunks publish in branch order.
+    om.dispose();
+    om = new SessionOM(session.getSessionId(), { ...liveConfig(), retentionFloor: 0 });
+    now += 2 * 60 * 60 * 1_000;
+    om.startRun(host);
+    await request(om, session, host);
+    commit(
+      session,
+      om.onSettle({ contextEntries: session.buildSessionProjection().entries }, host),
+    );
+    await om.settled();
+    const activated = replayState(session.getBranch()).activated;
+    expect(activated).toEqual([remainder.id, later.id, tail.id]);
+    expect(activated).not.toContain(older.id);
+    const activatedEntries = activeChunkEntryIds(session);
+    expect(activatedEntries).toEqual([a, c, d, e, f]);
+    expect(new Set(activatedEntries).size).toBe(activatedEntries.length);
+  });
+
+  it("splits blocking observations at live covered intervals without stalling", async () => {
+    const a = append(session, user(textOf(1_200)));
+    const b = append(session, assistantText(textOf(1_200)));
+    const c = append(session, user(textOf(1_200)));
+    const d = append(session, assistantText(textOf(1_200)));
+    const e = append(session, user(textOf(60)));
+    const f = append(session, assistantText(textOf(60)));
+    session.appendCustomEntry(OM_CHUNK, seededChunk("older", [a, b]));
+    session.appendCustomEntry(OM_CHUNK, seededChunk("later", [c, d]));
+    session.appendContextEdit(b, null);
+    const blocking = new SessionOM(session.getSessionId(), {
+      ...liveConfig(),
+      retentionFloor: 0,
+    });
+    const result = await blocking.onCompact(host);
+    expect(result).toBeDefined();
+    const state = replayState(session.getBranch());
+    const fresh = [...state.chunks.values()].filter(
+      (chunk) => chunk.id !== "older" && chunk.id !== "later",
+    );
+    expect(fresh.map((chunk) => chunk.entryIds)).toEqual([[a], [e, f]]);
+    for (const chunk of fresh) {
+      expect(chunk.entryIds).not.toContain(c);
+      expect(chunk.entryIds).not.toContain(d);
+    }
+    expect(
+      liveBufferedChunks(state, observableUnits(session)).map((chunk) => chunk.entryIds),
+    ).toEqual([[a], [c, d], [e, f]]);
+    blocking.dispose();
+    expect(result).toBeDefined();
   });
 });
