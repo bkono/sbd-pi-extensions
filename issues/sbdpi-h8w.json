@@ -26,11 +26,15 @@
     {
       "text": "PR #26 now add9a75 including .6 and .10. Lint/typecheck and 2496 tests passed in gates10. Initial .6 merge gate timing test hit 338ms vs 250ms; same tree passed isolated and full two-worker run, gates6. .7 replaces wall clock with held-call ordering proof.",
       "timestamp": "2026-12-24T00:04:47Z"
+    },
+    {
+      "text": "Joined installed proof: workflow efbd43b + Pi ee913fd, 27/27 Pi 1.10.0 checks passed from clean worktrees, isolated env /tmp/opencode/om2.S0sOFL/log9/joined.XoXFLa. Pi root gates 2506 tests, lint/typecheck green. .8, .11, qhi.8 still under revision.",
+      "timestamp": "2026-12-24T00:33:45Z"
     }
   ],
   "priority": 1,
   "status": "open",
   "title": "Pi OM: explicit parent sessions, safe publication and scoped Minion recall across the SBD workflow",
   "type": "epic",
-  "updated_at": "2026-12-24T00:04:47Z"
+  "updated_at": "2026-12-24T00:33:45Z"
 }
