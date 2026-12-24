@@ -33,11 +33,15 @@
     {
       "text": "Immediate parent add9a75, same workflow efbd43b and isolated driver. 26/27, two async-tools-timeout events for codemode/tool_search (5000ms). Fix 1471eea 27/27, events from both children, neither timed out. See /tmp/opencode/om2.S0sOFL/log9/{exact-parent.nPHcDT,candidate.aFSMZt}.",
       "timestamp": "2026-12-24T00:29:23Z"
+    },
+    {
+      "text": "Accepted 1471eea and workflow efbd43b. Independent sync review passed both sourceInfo launch paths and delayed tool behavior. Integrated release rerun belongs to .18.",
+      "timestamp": "2026-12-24T00:29:49Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Prove the installed toggle and child isolation in the Pi terminal",
   "type": "task",
-  "updated_at": "2026-12-24T00:29:23Z"
+  "updated_at": "2026-12-24T00:29:49Z"
 }
