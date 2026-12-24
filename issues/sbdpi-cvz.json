@@ -6,9 +6,15 @@
   "description": "Canonical plan: attached plan.md (revision 1, blob 4e63f26e94). Start with that file, not the superseded OM-2 graph. One complete outcome: the parent keeps its instructions, corrections, delegated ownership and access to original evidence through repeated replacements and restart. New parents stay off and children stay native. No staged rollout. Planning only until Bryan separately authorizes execution. Close only on the joined verdict with both SHAs and evidence. No Hashline, live data, spending, settings changes or old branch work.",
   "id": "sbdpi-cvz",
   "labels": [],
+  "comments": [
+    {
+      "text": "Bryan authorized implementation. OpenCode owns integration, .1 Pi and .2 companion installer on separate feat/pi-om-continuity branches in /tmp/opencode/cvz.iU4L2Y/{pi,workflow}. Preserve one joined acceptance; no live runs.",
+      "timestamp": "2026-12-24T06:58:49Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Keep a selected Pi parent on assignment across memory replacements",
   "type": "epic",
-  "updated_at": "2026-12-24T06:58:48Z"
+  "updated_at": "2026-12-24T06:58:49Z"
 }
