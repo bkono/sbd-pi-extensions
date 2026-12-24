@@ -17,11 +17,15 @@
     {
       "text": "Installed proof 83398bc + ed9f4b5 in log9/final found 5s async-tools-timeout for codemode,tool_search in both child paths. Pi fix underway on om2/child-sync at add9a75. Checking exploratory XDG spill restoration separately before rerun.",
       "timestamp": "2026-12-24T00:10:50Z"
+    },
+    {
+      "text": "Workflow PR #20 pushed efbd43b; sanitized installer environment, explicit temporary --dir and filtered child event evidence. Gates 71 tests/lint/typecheck green. Earlier exploratory opencode.json restoration verified by comparing all 663 bytes against pre-restore backup captured in tool log. No additional host writes found. Rerun only under clean outer env after Pi fix.",
+      "timestamp": "2026-12-24T00:21:20Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Prove the installed toggle and child isolation in the Pi terminal",
   "type": "task",
-  "updated_at": "2026-12-24T00:10:50Z"
+  "updated_at": "2026-12-24T00:21:20Z"
 }
