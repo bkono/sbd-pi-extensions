@@ -25,11 +25,15 @@
     {
       "text": "Negative control: env -i bash wrapper /tmp/opencode/om2.S0sOFL/control.sh g1 negative, hardened efbd43b plus ed9f4b5 fails only child-startup-no-tool-sync-timeout. Run log9/negative.sipPUU.",
       "timestamp": "2026-12-24T00:22:56Z"
+    },
+    {
+      "text": "Lead ran same env -i control.sh with workflow efbd43b and Pi 1471eea. All 27 checks passed, log9/candidate.aFSMZt, vs sole timeout failure on ed9f4b5. Pending review of tool sync candidate.",
+      "timestamp": "2026-12-24T00:27:50Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Prove the installed toggle and child isolation in the Pi terminal",
   "type": "task",
-  "updated_at": "2026-12-24T00:22:56Z"
+  "updated_at": "2026-12-24T00:27:50Z"
 }
