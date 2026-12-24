@@ -16,11 +16,15 @@
     {
       "text": "Holding f1afd4c. Model tags in observer output can inject groups and missing lineage on a reflection can inherit a chunk ID. Shared boundary fixes and replay regressions underway before .15.",
       "timestamp": "2026-12-24T00:32:02Z"
+    },
+    {
+      "text": "Accepted f60352d. Shared serialization escapes observer delimiters, unavailable lineage stays denied through repeated folds. Recheck with replay and three folds clean, root gates passed on tree 77be52c. .15 must supply explicit selected IDs, require allGrantable and independently pin/filter/revoke.",
+      "timestamp": "2026-12-24T00:41:14Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Preserve delegation ownership and exact group provenance through reflection",
   "type": "task",
-  "updated_at": "2026-12-24T00:32:02Z"
+  "updated_at": "2026-12-24T00:41:14Z"
 }
