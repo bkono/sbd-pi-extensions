@@ -17,11 +17,14 @@ import {
   decideReflection,
   describeUnit,
   liveBufferedChunks,
+  liveCoverage,
   type OMStatus,
+  retainToolExchangePairs,
   selectActivationCount,
   selectReflectionSlice,
   selectSafePrefix,
   shouldBuffer,
+  splitAtLiveCoverage,
 } from "./engine.js";
 import { type ModelAccess, resolveModelCandidates } from "./models.js";
 import { observe } from "./observer.js";
@@ -398,18 +401,22 @@ export class SessionOM {
     // When this request already carries a model-visible change, omit everything the next
     // boundary's sweep will edit, so the change lands on one request instead of two.
     const sweeping = this.sweepPending();
+    const units = this.units(projection);
+    const candidates = new Set<string>();
+    for (const unit of units) {
+      if (!unit.observable || unit.entryId === keepRaw) continue;
+      if (state.observedEntryIds.has(unit.entryId) && (sweeping || !committed.has(unit.entryId))) {
+        candidates.add(unit.entryId);
+      }
+    }
+    const omittedIds = this.omissionIds(units, candidates);
     let omitted = 0;
     let markers = 0;
     const rest: AgentMessage[] = [];
     for (const message of messages.slice(1)) {
       if ((message as { role?: string }).role !== "system") {
         const entryId = idsByKey.get(messageKey(message))?.shift();
-        if (
-          entryId &&
-          entryId !== keepRaw &&
-          state.observedEntryIds.has(entryId) &&
-          (sweeping || !committed.has(entryId))
-        ) {
+        if (entryId && omittedIds.has(entryId)) {
           omitted += 1;
           continue;
         }
@@ -467,7 +474,7 @@ export class SessionOM {
 
     // Mastra: in the threshold→blockAfter band with a chunk ready, activate instead of buffering.
     const activateBeforeBuffering = status.inBand && status.canActivate;
-    if (!activateBeforeBuffering) this.maybeStartBuffer(status, state, host, candidates);
+    if (!activateBeforeBuffering) this.maybeStartBuffer(status, state, host, candidates, units);
 
     if (status.shouldObserve && status.canActivate) {
       this.activate(state, units, status.pendingTokens, "threshold", host);
@@ -504,12 +511,9 @@ export class SessionOM {
       return [];
     }
     const state = this.state(host);
-    const status = computeStatus(
-      this.units(input.contextEntries),
-      state,
-      thresholdsFor(this.config, host.model),
-    );
-    this.maybeStartBuffer(status, state, host, this.models(host));
+    const units = this.units(input.contextEntries);
+    const status = computeStatus(units, state, thresholdsFor(this.config, host.model));
+    this.maybeStartBuffer(status, state, host, this.models(host), units);
     this.updateStatus(host, input.contextEntries, state);
     this.record("settle", startedAt, host);
     return this.flushDrafts(input.contextEntries, host);
@@ -539,16 +543,19 @@ export class SessionOM {
     const state = this.state(host);
     if (!hasActiveMemory(state)) return undefined;
     const units = this.units(projection);
-    const firstUnobserved = units.find(
-      (unit) => unit.observable && !state.observedEntryIds.has(unit.entryId),
-    );
-    const keep = firstUnobserved ?? units.at(-1);
+    const keep = this.compactionKeep(units, state);
+    if (!keep) return undefined;
+    // Pi finds the new compaction entry by its summary text. If the keep boundary did not
+    // move since the last compaction on this branch, yield to Pi instead of writing a
+    // duplicate summary (and a possible compaction loop).
+    if (this.lastCompactionKeep(host) === keep.entryId) return undefined;
+    const keepIndex = units.indexOf(keep);
     // The protected run request must survive compaction: carry it verbatim in the summary
     // when the kept range starts after it.
     const requestId = protectedRequestId(projection);
     const requestIndex = units.findIndex((unit) => unit.entryId === requestId);
     const request =
-      requestIndex >= 0 && keep && requestIndex < units.indexOf(keep)
+      requestIndex >= 0 && requestIndex < keepIndex
         ? units[requestIndex]!.messages.map((message) => {
             const content = (message as { content?: unknown }).content;
             return typeof content === "string"
@@ -561,13 +568,56 @@ export class SessionOM {
                 : "";
           }).join("\n")
         : undefined;
-    if (!keep) return undefined;
     this.record("compaction", startedAt, host);
     return {
       firstKeptEntryId: keep.entryId,
       // Unique per compaction: Pi finds the new compaction entry by its summary text.
       summary: `Earlier conversation in this session (before entry ${keep.entryId}) is preserved in observational memory, generation ${state.generation}, ${state.activated.length} activated chunks (the observational-memory system section). Raw messages remain available through om_recall.${request ? `\n\nThe user's current request, verbatim:\n<current-request>\n${request}\n</current-request>` : ""}`,
     };
+  }
+
+  /**
+   * Branch-relative boundary for Pi's kept raw tail. Starts at the first unobserved unit
+   * from the live coverage calculation, then moves earlier as needed so an incomplete tool
+   * exchange (a result whose call would be summarized away) stays whole. Protected request
+   * and unread results are at or after this boundary, so they remain visible raw.
+   */
+  private compactionKeep(units: readonly ContextUnit[], state: OMState): ContextUnit | undefined {
+    const coverage = liveCoverage(state, units);
+    const firstUnobserved = coverage.unobserved[0];
+    let keepIndex = firstUnobserved ? units.indexOf(firstUnobserved) : units.length - 1;
+    if (keepIndex < 0) return units.at(-1);
+    const kept = new Set(units.slice(keepIndex).map((unit) => unit.entryId));
+    const retained = retainToolExchangePairs(units, kept);
+    for (let index = 0; index < keepIndex; index += 1) {
+      if (!retained.has(units[index]!.entryId)) continue;
+      keepIndex = index;
+      break;
+    }
+    return units[keepIndex];
+  }
+
+  /**
+   * Entries safe to omit after the shared pair-retention rule: an exchange stays visible
+   * whole when any call or result entry in it remains visible.
+   */
+  private omissionIds(units: readonly ContextUnit[], candidates: ReadonlySet<string>): Set<string> {
+    if (candidates.size === 0) return new Set();
+    const visible = new Set<string>();
+    for (const unit of units) if (!candidates.has(unit.entryId)) visible.add(unit.entryId);
+    const retained = retainToolExchangePairs(units, visible);
+    return new Set([...candidates].filter((entryId) => !retained.has(entryId)));
+  }
+
+  /** First kept entry of the latest compaction on the active branch, if any. */
+  private lastCompactionKeep(host: Host): string | undefined {
+    const branch = host.branch();
+    for (let index = branch.length - 1; index >= 0; index -= 1) {
+      const entry = branch[index]!;
+      if (entry.type !== "compaction") continue;
+      return (entry as { firstKeptEntryId?: string }).firstKeptEntryId;
+    }
+    return undefined;
   }
 
   /** `session_compact`: the compaction landed, so pending activations can be written now. */
@@ -753,7 +803,7 @@ export class SessionOM {
     if (after.mustBlock && !this.backedOff("block", host)) {
       await this.blockingObserve(projection, host, candidates, "block");
     } else {
-      this.maybeStartBuffer(after, this.state(host), host, candidates);
+      this.maybeStartBuffer(after, this.state(host), host, candidates, units);
     }
   }
 
@@ -838,12 +888,17 @@ export class SessionOM {
     state: OMState,
     host: Host,
     candidates: Model<Api>[],
+    units: readonly ContextUnit[],
   ): void {
     if (this.effectiveMode(host).kind !== "active") return;
     if (candidates.length === 0 || this.bufferOp || this.backedOff("buffer", host)) return;
     if (!shouldBuffer(status, thresholdsFor(this.config, host.model))) return;
-    const slice = selectSafePrefix(status.unbuffered);
-    if (slice.length === 0) return;
+    const coverage = liveCoverage(state, units);
+    const segments = splitAtLiveCoverage(status.unbuffered, units, coverage);
+    const slice = segments
+      .map((segment) => selectSafePrefix(segment, units))
+      .find((part) => part.length > 0);
+    if (!slice) return;
     const startedAt = host.now();
     const epoch = this.epoch;
     const operationSignal = this.requestSignal();
@@ -992,11 +1047,17 @@ export class SessionOM {
       let remaining = status.unbuffered.filter((unit) => unit.read);
       if (trigger === "compaction")
         remaining = this.withoutRetainedTail(remaining, thresholdsFor(this.config, host.model));
-      const safe = selectSafePrefix(remaining);
-      if (safe.length === 0) return;
+      const coverage = liveCoverage(state, units);
+      const safeSegments = splitAtLiveCoverage(remaining, units, coverage)
+        .map((segment) => selectSafePrefix(segment, units))
+        .filter((segment) => segment.length > 0);
+      if (safeSegments.length === 0) return;
+      const safe = safeSegments.flat();
       this.blocking = `observing ${formatK(safe.reduce((total, unit) => total + unit.tokens, 0))}`;
       this.refreshStatus();
-      const batches = this.batches(safe, thresholdsFor(this.config, host.model));
+      const batches = safeSegments.flatMap((segment) =>
+        this.batches(segment, thresholdsFor(this.config, host.model), units),
+      );
       const chunks: ChunkData[] = new Array(batches.length);
       let next = 0;
       const worker = async () => {
@@ -1054,7 +1115,11 @@ export class SessionOM {
   }
 
   /** Split at safe boundaries into batches near twice the buffer interval. */
-  private batches(units: readonly ContextUnit[], config: ResolvedOMConfig): ContextUnit[][] {
+  private batches(
+    units: readonly ContextUnit[],
+    config: ResolvedOMConfig,
+    chronology: readonly ContextUnit[] = units,
+  ): ContextUnit[][] {
     const limit = config.bufferTokens * BLOCKING_BATCH_FACTOR;
     const batches: ContextUnit[][] = [];
     let current: ContextUnit[] = [];
@@ -1062,7 +1127,7 @@ export class SessionOM {
     for (const unit of units) {
       current.push(unit);
       tokens += unit.tokens;
-      if (tokens >= limit && selectSafePrefix(current).length === current.length) {
+      if (tokens >= limit && selectSafePrefix(current, chronology).length === current.length) {
         batches.push(current);
         current = [];
         tokens = 0;
@@ -1274,10 +1339,20 @@ export class SessionOM {
     this.sweepDue = false;
     const state = this.state(host);
     const keepRaw = protectedRequestId(entries);
-    for (const unit of visibleChange ? this.units(entries) : []) {
-      if (!unit.observable || unit.entryId === keepRaw) continue;
-      if (state.observedEntryIds.has(unit.entryId) || this.pendingEdits.has(unit.entryId)) {
-        drafts.push({ type: "context_edit", targetId: unit.entryId, replacement: null });
+    if (visibleChange) {
+      const units = this.units(entries);
+      const candidates = new Set<string>();
+      for (const unit of units) {
+        if (!unit.observable || unit.entryId === keepRaw) continue;
+        if (state.observedEntryIds.has(unit.entryId) || this.pendingEdits.has(unit.entryId)) {
+          candidates.add(unit.entryId);
+        }
+      }
+      const omittedIds = this.omissionIds(units, candidates);
+      for (const unit of units) {
+        if (omittedIds.has(unit.entryId)) {
+          drafts.push({ type: "context_edit", targetId: unit.entryId, replacement: null });
+        }
       }
     }
     this.pending = [];

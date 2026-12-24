@@ -68,12 +68,13 @@ export interface OMState {
   reflection?: ReflectionData;
   /** Activated chunks not folded into the latest reflection, in activation order. */
   activeChunks: ChunkData[];
-  /** Buffered chunks that are not activated yet, in creation order. */
+  /**
+   * Candidate buffered chunks that are not activated yet, in creation order. Branch-relative
+   * liveness, duplicate ownership and publication order come from engine.liveCoverage.
+   */
   buffered: ChunkData[];
   /** Entries covered by any activated chunk (folded or not). */
   observedEntryIds: Set<string>;
-  /** Entries covered by buffered chunks. */
-  bufferedEntryIds: Set<string>;
   observationTokens: number;
   generation: number;
   /** Last OM write that changed what the model sees (activation or reflection). */
@@ -150,14 +151,12 @@ export function replayState(
     for (const entryId of chunks.get(id)?.entryIds ?? []) observedEntryIds.add(entryId);
 
   const buffered: ChunkData[] = [];
-  const bufferedEntryIds = new Set<string>();
   for (const id of chunkOrder) {
     if (activatedSet.has(id)) continue;
     const chunk = chunks.get(id)!;
     // A chunk that overlaps observed entries is stale (a sync pass covered them first).
     if (chunk.entryIds.some((entryId) => observedEntryIds.has(entryId))) continue;
     buffered.push(chunk);
-    for (const entryId of chunk.entryIds) bufferedEntryIds.add(entryId);
   }
 
   const observationTokens =
@@ -171,7 +170,6 @@ export function replayState(
     activeChunks,
     buffered,
     observedEntryIds,
-    bufferedEntryIds,
     observationTokens,
     generation: reflection?.generation ?? 0,
     lastActivationAt,
