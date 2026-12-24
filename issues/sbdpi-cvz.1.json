@@ -13,11 +13,15 @@
     {
       "text": "Initial Pi candidate 99cc1fc89954513f3336320c8c8103be472296a2, paired with workflow f2543d8c2767f5382986a2a2b73eadb6a9033b19. Confirmed clean diff check, npm run lint, test (430 files, 2341 passed), typecheck logs /tmp/opencode/cvz.iU4L2Y/gate-*.log. Non-author joined review underway before pinning acceptance pair.",
       "timestamp": "2026-12-24T07:27:03Z"
+    },
+    {
+      "text": "Accepted component candidate f67930bc712a9f68aab80c19ed003b1d3cf3ef6c. Clean npm run lint, typecheck and test (430 files, 2345 passed) under /tmp/opencode/cvz.iU4L2Y/pi-gates. Paired lifecycle and maintainability review clean. Fixed both evidence review findings: recall returns a separate adjacent user limit without crossing child scope and failed spawns retain successful sibling evidence with isError. Reviewed again, both resolved. Integrated proof still required on .3.",
+      "timestamp": "2026-12-24T07:33:48Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Keep the selected parent's instructions, assignments and evidence through Pi context changes",
   "type": "task",
-  "updated_at": "2026-12-24T07:27:03Z"
+  "updated_at": "2026-12-24T07:33:48Z"
 }
