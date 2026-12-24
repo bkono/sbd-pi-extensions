@@ -1,4 +1,7 @@
-import { parseObservationGroups } from "./upstream/observation-groups.js";
+import {
+  observationGroupSourceIdentity,
+  parseObservationGroups,
+} from "./upstream/observation-groups.js";
 
 /**
  * Pinned chunk identity available to one grant/dispatch snapshot. `entryIds` are the
@@ -89,8 +92,10 @@ function validEntryIds(chunk: PinnedObservationChunk): string[] | undefined {
  *
  * Security contract:
  * - Group ids, `range`, rendered text and model-written claims never authorize entries.
- *   Only a verified `sources` lineage (validated chunk by chunk) or an unreflected base
- *   chunk group whose id is an exact pinned chunk id can be granted.
+ *   Only a verified `sources` lineage (validated chunk by chunk) or a genuine base
+ *   chunk group (no kind and no sources attribute, id equal to an exact pinned chunk id)
+ *   can be granted. Historical reflected groups, unknown kinds, and model-controlled
+ *   attributes without explicit verified sources are ungrantable.
  * - Ambiguous, duplicate, missing, empty, or unknown lineage is ungrantable (fail closed).
  * - Entry ids are the exact chunk `entryIds`, deduped in source order; noncontiguous
  *   membership is preserved and any gap/envelope entry is excluded.
@@ -130,21 +135,18 @@ export function resolveObservationGroupGrants(
     if (matches.length > 1) return denied(groupId, "duplicate-group");
 
     const group = matches[0]!;
-    let sourceChunkIds: string[];
-    if (group.sourceChunks === undefined) {
-      // A base chunk group has no serialized lineage attribute; its id must be the exact
-      // pinned chunk id. A reflected group always carries an explicit sources attribute.
-      sourceChunkIds = [group.id];
-    } else {
-      if (group.sourceChunks.length === 0) return denied(groupId, "unverified-lineage");
+    const identity = observationGroupSourceIdentity(group);
+    if (identity.kind === "unavailable") return denied(groupId, "unverified-lineage");
+    if (identity.kind === "explicit") {
+      if (identity.sourceChunkIds.length === 0) return denied(groupId, "unverified-lineage");
       if (
-        group.sourceChunks.some((id) => typeof id !== "string" || id.length === 0) ||
-        new Set(group.sourceChunks).size !== group.sourceChunks.length
+        identity.sourceChunkIds.some((id) => typeof id !== "string" || id.length === 0) ||
+        new Set(identity.sourceChunkIds).size !== identity.sourceChunkIds.length
       ) {
         return denied(groupId, "malformed-lineage");
       }
-      sourceChunkIds = [...group.sourceChunks];
     }
+    const sourceChunkIds = identity.sourceChunkIds;
 
     const entryIds: string[] = [];
     const seenEntries = new Set<string>();
@@ -156,7 +158,7 @@ export function resolveObservationGroupGrants(
       if (!chunk) {
         return denied(
           groupId,
-          group.sourceChunks === undefined ? "unverified-lineage" : "unknown-source-chunk",
+          identity.kind === "explicit" ? "unknown-source-chunk" : "unverified-lineage",
         );
       }
       const chunkEntries = validEntryIds(chunk);

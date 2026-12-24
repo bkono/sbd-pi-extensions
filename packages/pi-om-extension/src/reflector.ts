@@ -3,6 +3,7 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import { completeWithFailover, type ModelAccess, modelLabel } from "./models.js";
 import { countTokens } from "./tokens.js";
 import {
+  neutralizeObservationGroupDelimiters,
   reconcileObservationGroupsFromReflection,
   renderObservationGroupsForReflection,
   stripObservationGroups,
@@ -98,7 +99,8 @@ export async function reflect(
     // Mastra parseReflectorOutput: keep observation-group provenance (ids and source
     // ranges) so recall still reaches the raw messages behind reflected memory.
     const reflected =
-      reconcileObservationGroupsFromReflection(sanitized, observations) ?? sanitized;
+      reconcileObservationGroupsFromReflection(sanitized, observations) ??
+      neutralizeObservationGroupDelimiters(sanitized);
     if (!reflected.trim()) continue;
     const output: ReflectOutput = {
       observations: reflected,

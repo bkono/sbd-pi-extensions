@@ -201,6 +201,37 @@ export function generateAnchorId(): string {
   return Buffer.from(globalThis.crypto.getRandomValues(new Uint8Array(8))).toString("hex");
 }
 
+/** Escape serialized group delimiters in untrusted body text at the serialization boundary. */
+export function neutralizeObservationGroupDelimiters(content: string): string {
+  return content.replace(/<(\/?)observation-group/gi, "&lt;$1observation-group");
+}
+
+export type ObservationGroupSourceIdentity =
+  | { kind: "base"; sourceChunkIds: string[] }
+  | { kind: "explicit"; sourceChunkIds: string[] }
+  | { kind: "unavailable" };
+
+/**
+ * Shared fail-closed lineage rule for reflection and grant resolution.
+ * Only a genuine historical/base chunk group (no kind attribute and no sources
+ * attribute) may use its own id as its source chunk id. Reflected groups and
+ * unknown kinds require explicit sources; missing or unknown kinds are unavailable.
+ */
+export function observationGroupSourceIdentity(
+  group: ObservationGroup,
+): ObservationGroupSourceIdentity {
+  if (group.kind !== undefined && group.kind !== "reflection") {
+    return { kind: "unavailable" };
+  }
+  if (group.sourceChunks !== undefined) {
+    return { kind: "explicit", sourceChunkIds: [...group.sourceChunks] };
+  }
+  if (group.kind === undefined) {
+    return { kind: "base", sourceChunkIds: [group.id] };
+  }
+  return { kind: "unavailable" };
+}
+
 export function wrapInObservationGroup(
   observations: string,
   range: string,
@@ -208,7 +239,7 @@ export function wrapInObservationGroup(
   sourceChunks?: readonly string[],
   kind?: string,
 ): string {
-  const content = observations.trim();
+  const content = neutralizeObservationGroupDelimiters(observations).trim();
   const sourcesAttr = sourceChunks !== undefined ? ` sources="${sourceChunks.join(",")}"` : "";
   const kindAttr = kind ? ` kind="${kind}"` : "";
   return `<observation-group id="${id}" range="${range}"${sourcesAttr}${kindAttr}>\n${content}\n</observation-group>`;
@@ -363,11 +394,6 @@ function getReflectionSectionGroupId(sectionHeading: string): string | undefined
   return REFLECTION_SECTION_ID_PATTERN.exec(sectionHeading.trim())?.[1];
 }
 
-/** Model text can quote serialized tags; never let it become a forged group boundary. */
-function neutralizeObservationGroupTags(content: string): string {
-  return content.replace(/<(\/?)observation-group/gi, "&lt;$1observation-group");
-}
-
 export function deriveObservationGroupProvenance(
   content: string,
   groups: ObservationGroup[],
@@ -397,7 +423,7 @@ export function deriveObservationGroupProvenance(
       candidateId && matches?.length === 1 && sectionCounts.get(candidateId) === 1
         ? matches[0]
         : undefined;
-    const reflectedContent = neutralizeObservationGroupTags(section.body);
+    const reflectedContent = neutralizeObservationGroupDelimiters(section.body);
     if (!sourceGroup) {
       return {
         id: generateAnchorId(),
@@ -407,13 +433,13 @@ export function deriveObservationGroupProvenance(
         sourceChunks: [],
       };
     }
+    const identity = observationGroupSourceIdentity(sourceGroup);
     return {
       id: generateAnchorId(),
       range: sourceGroup.range,
       kind: "reflection",
       content: reflectedContent,
-      sourceChunks:
-        sourceGroup.sourceChunks !== undefined ? [...sourceGroup.sourceChunks] : [sourceGroup.id],
+      sourceChunks: identity.kind === "unavailable" ? [] : [...identity.sourceChunkIds],
     };
   });
 }
@@ -448,7 +474,7 @@ export function reconcileObservationGroupsFromReflection(
   }
 
   return wrapInObservationGroup(
-    neutralizeObservationGroupTags(normalizedContent),
+    neutralizeObservationGroupDelimiters(normalizedContent),
     combineObservationGroupRanges(sourceGroups),
     generateAnchorId(),
     [],
