@@ -1,0 +1,623 @@
+{
+  "verdict": "PASS",
+  "checks": [
+    {
+      "name": "installed source pair and bundle contract",
+      "pass": true,
+      "evidence": {
+        "defaultProvider": "synthetic",
+        "defaultModel": "synthetic-parent",
+        "compaction": {
+          "reserveTokens": 1000,
+          "keepRecentTokens": 1000,
+          "modelOverrides": {
+            "synthetic/synthetic-child": {
+              "reserveTokens": 1000,
+              "keepRecentTokens": 1000
+            }
+          },
+          "enabled": false
+        },
+        "packages": [
+          {
+            "source": "/tmp/opencode/cvz-replay.VRO4tS/pi",
+            "extensions": [
+              "packages/pi-minions/index.ts",
+              "packages/pi-om-extension/index.ts"
+            ],
+            "skills": [],
+            "prompts": [],
+            "themes": []
+          }
+        ],
+        "skills": [
+          "/tmp/opencode/cvz-replay.VRO4tS/managed/v2/skills"
+        ],
+        "lastChangelogVersion": "1.10.0"
+      }
+    },
+    {
+      "name": "clean pinned pair and real installed host",
+      "pass": true,
+      "evidence": {
+        "pi": {
+          "head": "f67930bc712a9f68aab80c19ed003b1d3cf3ef6c",
+          "status": ""
+        },
+        "workflow": {
+          "head": "f2543d8c2767f5382986a2a2b73eadb6a9033b19",
+          "status": ""
+        },
+        "piVersion": "1.10.0"
+      }
+    },
+    {
+      "name": "real A terminal completes exact command then toggles",
+      "pass": true,
+      "evidence": [
+        "terminal-typed.txt",
+        "terminal-tab.txt",
+        "terminal-toggle.txt",
+        "terminal-status.txt"
+      ]
+    },
+    {
+      "name": "original assignment reached provider before simulated model work",
+      "pass": true,
+      "evidence": 3
+    },
+    {
+      "name": "seed prepared without idle publication, wake then published",
+      "pass": true,
+      "evidence": {
+        "type": "custom",
+        "customType": "om.activation",
+        "data": {
+          "v": 1,
+          "at": 1798098350544,
+          "trigger": "threshold",
+          "chunkIds": [
+            "a52e45e9ec4b2c1e",
+            "b5713a8495ca42e7",
+            "ce3317604a60cbec",
+            "2c2ea2b88f0afd7f",
+            "8c80ba0f49fe35cb",
+            "658062ff4406e09b",
+            "f8658484b6f36403",
+            "2ab25aa533f024ef",
+            "6fe24c275b43f0fa",
+            "49407e911d3adb0d",
+            "02a516b71e8cbf6a",
+            "e452ddad3c105928",
+            "7117b7f1d12526f8",
+            "fa2e0baa6d5eed4d",
+            "73fe34f5f898edea",
+            "d1b6086258f05c4c",
+            "77423353874ea466",
+            "75dbf2ae32b0849b"
+          ],
+          "messageTokens": 108623,
+          "omitIds": [
+            "f3bbca6f",
+            "d2d31470",
+            "bc58abb3",
+            "83919e78",
+            "1cbafb8b",
+            "e0bd696d",
+            "ee0625c3",
+            "f96cab81",
+            "3c399e24",
+            "e380b018",
+            "1999d922",
+            "a6cf88e0",
+            "44c9c13c",
+            "edaee9b1",
+            "78bc954e",
+            "6970e2c5",
+            "22d57909",
+            "ae57c73e",
+            "fea8b872",
+            "7ac3f53d",
+            "4b474aaf",
+            "c8be92a0",
+            "228775ca",
+            "5b32ba77",
+            "9a8bafcd",
+            "95e252e4",
+            "e9fe4280",
+            "791fb16b",
+            "920a792a",
+            "c91e249a",
+            "e3827de3",
+            "913f5080",
+            "d1a3d9d0",
+            "54517a08",
+            "7e9610d7",
+            "e57474a8",
+            "868fd034",
+            "e012f9e3",
+            "e2be1e3e",
+            "4ea8d03c",
+            "fdcf2e35",
+            "c116a5b8",
+            "2e774d1b",
+            "5dd07ba2",
+            "dd7256d6",
+            "0667ee22",
+            "87b51962"
+          ]
+        },
+        "id": "66d737a5",
+        "parentId": "137d6c56",
+        "timestamp": "2026-12-24T07:45:50.544Z"
+      }
+    },
+    {
+      "name": "ordinary loop prefix stable past 100k pending before pressure",
+      "pass": true,
+      "evidence": {
+        "stableRequests": 26,
+        "visibleSyntheticResults": 26,
+        "conservativeSyntheticTokens": 156000,
+        "hash": "edf992b34198714afe532b7c63aec496236aeabb1ae465d978af46ac45949190",
+        "first": 111,
+        "last": 211,
+        "pressure": 215
+      }
+    },
+    {
+      "name": "same-request pressure publishes actual changed memory while retaining unread result",
+      "pass": true,
+      "evidence": {
+        "trace": {
+          "session": "01a2a703-425c-7528-9fb6-fb45735c7b7f",
+          "kind": "context",
+          "at": 1798098358771,
+          "ms": 90,
+          "detail": "on wake=false reason=pressure pending=162923 backlog=6019 pressure=true input=203445->72062 limit=200000 headroom=296555->427938 skills=2 missing="
+        },
+        "previousRequest": 211,
+        "nextProviderInput": 215,
+        "previousChars": 1150377,
+        "nextChars": 396305,
+        "latestTool": "COPPER_BATCH_26  amber amber amber amber amber amber amber amber amber"
+      }
+    },
+    {
+      "name": "ready reflection held then published under pressure",
+      "pass": true,
+      "evidence": {
+        "ready": [
+          "993896db",
+          "1bc9bfbd"
+        ],
+        "published": [
+          {
+            "id": "e4beecce",
+            "type": "om.activation",
+            "trigger": "block"
+          }
+        ]
+      }
+    },
+    {
+      "name": "later genuine warm wake applies prepared reflection",
+      "pass": true,
+      "evidence": {
+        "request": 271,
+        "reflectionEvents": [
+          {
+            "session": "01a2a703-425c-7528-9fb6-fb45735c7b7f",
+            "kind": "reflect-activate",
+            "at": 1798098358771,
+            "ms": 69
+          },
+          {
+            "session": "01a2a703-425c-7528-9fb6-fb45735c7b7f",
+            "kind": "reflect-activate",
+            "at": 1798098360505,
+            "ms": 38
+          }
+        ]
+      }
+    },
+    {
+      "name": "cold below-100k wake uses existing cache/activity clock",
+      "pass": true,
+      "evidence": {
+        "trace": {
+          "session": "01a2a703-425c-7528-9fb6-fb45735c7b7f",
+          "kind": "context",
+          "at": 1798098720912,
+          "ms": 40,
+          "detail": "on wake=true reason=ttl pending=84781 backlog=515 pressure=false input=92850->38147 limit=200000 headroom=407150->461853 skills=2 missing="
+        },
+        "request": 293,
+        "clock": "test-only command advances Date.now 360000 ms in A only",
+        "firstTTLRequest": 287,
+        "requestNote": "293 sampled the subsequent typed prompt. See acceptance.md re asynchronous returns."
+      }
+    },
+    {
+      "name": "full loaded skills preserved verbatim at original authorities on all projected memory requests",
+      "pass": true,
+      "evidence": {
+        "requests": [
+          91,
+          95,
+          103,
+          105,
+          107,
+          109,
+          111,
+          115,
+          119,
+          123,
+          127,
+          131,
+          135,
+          139,
+          143,
+          147,
+          151,
+          155,
+          159,
+          163,
+          167,
+          171,
+          175,
+          179,
+          183,
+          187,
+          191,
+          195,
+          199,
+          203,
+          207,
+          211,
+          215,
+          221,
+          225,
+          229,
+          233,
+          237,
+          241,
+          245,
+          249,
+          253,
+          257,
+          261,
+          265,
+          269,
+          271,
+          273,
+          275,
+          277,
+          279,
+          287,
+          291,
+          293,
+          295,
+          297,
+          299,
+          301,
+          303,
+          305,
+          307,
+          309,
+          315,
+          319,
+          323,
+          327,
+          331,
+          335,
+          339,
+          343,
+          347,
+          351,
+          355,
+          359,
+          363,
+          367,
+          371,
+          375,
+          379,
+          383,
+          387,
+          391,
+          393,
+          397,
+          399,
+          401
+        ],
+        "originalReadEntry": "1cbafb8b",
+        "readRole": "tool",
+        "slashRole": "user",
+        "alphaHash": "aadb6d5da522d2771d3aa89cacea6ac47cb1d140317af16ffa59729a8e07b1a5",
+        "betaHash": "5a33a20760225fc46d606e2fd67e215a675cc2bd494945e61000129a75681923"
+      }
+    },
+    {
+      "name": "same-request pressure preserves assignment and latest request verbatim",
+      "pass": true,
+      "evidence": {
+        "seq": 215
+      }
+    },
+    {
+      "name": "every actual parent request has complete unique call/result pairs",
+      "pass": true,
+      "evidence": {
+        "checked": 113,
+        "brokenPairs": []
+      }
+    },
+    {
+      "name": "unsolicited currentTask and suggestedResponse dropped from projected requests and persisted OM state",
+      "pass": true,
+      "evidence": {
+        "scriptedObserverOutputs": 77
+      }
+    },
+    {
+      "name": "parent recall actually returns original qualified user correction behind omissions",
+      "pass": true,
+      "evidence": {
+        "seq": 279,
+        "sourceEntry": "3c399e24"
+      }
+    },
+    {
+      "name": "foreground and background grant plus ungranted sibling both exercised",
+      "pass": true,
+      "evidence": [
+        {
+          "seq": 97,
+          "tools": [
+            "read",
+            "bash",
+            "edit",
+            "write",
+            "synthetic_batch",
+            "parent_recall",
+            "powershell",
+            "grep",
+            "find",
+            "ls"
+          ],
+          "model": "synthetic-child"
+        },
+        {
+          "seq": 99,
+          "tools": [
+            "read",
+            "bash",
+            "edit",
+            "write",
+            "synthetic_batch",
+            "powershell",
+            "grep",
+            "find",
+            "ls"
+          ],
+          "model": "synthetic-child"
+        },
+        {
+          "seq": 101,
+          "tools": [
+            "read",
+            "bash",
+            "edit",
+            "write",
+            "synthetic_batch",
+            "parent_recall",
+            "powershell",
+            "grep",
+            "find",
+            "ls"
+          ],
+          "model": "synthetic-child"
+        },
+        {
+          "seq": 281,
+          "tools": [
+            "read",
+            "bash",
+            "edit",
+            "write",
+            "synthetic_batch",
+            "list_minion_peers",
+            "send_minion_peer",
+            "announce_minion_paths",
+            "inspect_minion_paths",
+            "parent_recall",
+            "powershell",
+            "grep",
+            "find",
+            "ls"
+          ],
+          "model": "synthetic-child"
+        },
+        {
+          "seq": 283,
+          "tools": [
+            "read",
+            "bash",
+            "edit",
+            "write",
+            "synthetic_batch",
+            "list_minion_peers",
+            "send_minion_peer",
+            "announce_minion_paths",
+            "inspect_minion_paths",
+            "powershell",
+            "grep",
+            "find",
+            "ls"
+          ],
+          "model": "synthetic-child"
+        },
+        {
+          "seq": 285,
+          "tools": [
+            "read",
+            "bash",
+            "edit",
+            "write",
+            "synthetic_batch",
+            "list_minion_peers",
+            "send_minion_peer",
+            "announce_minion_paths",
+            "inspect_minion_paths",
+            "parent_recall",
+            "powershell",
+            "grep",
+            "find",
+            "ls"
+          ],
+          "model": "synthetic-child"
+        }
+      ]
+    },
+    {
+      "name": "children native with zero durable OM effects and no implicit parent tool",
+      "pass": true,
+      "evidence": [
+        {
+          "file": "/tmp/opencode/cvz-replay.VRO4tS/home/.pi/agent/sessions/--tmp-opencode-cvz-replay.VRO4tS-work--/minions/2026-12-24T07-45-50-623Z_01a2a703-721f-73d7-9ef5-35f4a7b2e105.jsonl",
+          "entryCount": 8,
+          "custom": []
+        },
+        {
+          "file": "/tmp/opencode/cvz-replay.VRO4tS/home/.pi/agent/sessions/--tmp-opencode-cvz-replay.VRO4tS-work--/minions/2026-12-24T07-45-50-624Z_01a2a703-721f-73d7-9ef5-35f75a76603d.jsonl",
+          "entryCount": 6,
+          "custom": []
+        },
+        {
+          "file": "/tmp/opencode/cvz-replay.VRO4tS/home/.pi/agent/sessions/--tmp-opencode-cvz-replay.VRO4tS-work--/minions/2026-12-24T07-45-55-733Z_01a2a703-8615-73d7-9ef5-35f8c49750b7.jsonl",
+          "entryCount": 8,
+          "custom": []
+        },
+        {
+          "file": "/tmp/opencode/cvz-replay.VRO4tS/home/.pi/agent/sessions/--tmp-opencode-cvz-replay.VRO4tS-work--/minions/2026-12-24T07-45-55-733Z_01a2a703-8615-73d7-9ef5-35fa8ea098ec.jsonl",
+          "entryCount": 6,
+          "custom": []
+        }
+      ]
+    },
+    {
+      "name": "B concurrently remains fresh off with unchanged input",
+      "pass": true,
+      "evidence": {
+        "requests": [
+          1,
+          403
+        ],
+        "entryTypes": [
+          "model_change",
+          "thinking_level_change",
+          "message",
+          "message",
+          "message",
+          "message",
+          "message"
+        ]
+      }
+    },
+    {
+      "name": "pause keeps readable projection but launches no new OM model work or persistence",
+      "pass": true,
+      "evidence": [
+        "cold-wake.entries.json",
+        "native-compact.entries.json"
+      ]
+    },
+    {
+      "name": "paused correction omitted natively survives once in self-sufficient landed OM compaction",
+      "pass": true,
+      "evidence": {
+        "native": "99fbe218",
+        "om": "5e67a6cb",
+        "firstKept": "97874912",
+        "nativeSummaryId": "99fbe218",
+        "chunkCount": 18
+      }
+    },
+    {
+      "name": "interruption happened after durable append before OM notification",
+      "pass": true,
+      "evidence": [
+        "boundary-observed.json",
+        "landed-before-notify.json",
+        "interrupted-compact-response.json",
+        "commands.json"
+      ]
+    },
+    {
+      "name": "first request after interrupted restart preserves exact latest correction and both skills",
+      "pass": true,
+      "evidence": {
+        "seq": 393,
+        "laterCorrectionOccurrences": 1
+      }
+    },
+    {
+      "name": "restarted parent recall returns original paused correction with user attribution",
+      "pass": true,
+      "evidence": [
+        397,
+        399
+      ]
+    },
+    {
+      "name": "two restarts do not duplicate durable activation or entry coverage",
+      "pass": true,
+      "evidence": [
+        {
+          "name": "om-compact",
+          "activationCount": 4,
+          "chunkCount": 75,
+          "entryCount": 177,
+          "duplicateChunks": 0,
+          "duplicateEntries": 0,
+          "identity": "764548c943d6aa270cfa45bdaf54fc0af39eb38f54ed497fdd10f9526fddff23"
+        },
+        {
+          "name": "restart",
+          "activationCount": 4,
+          "chunkCount": 75,
+          "entryCount": 177,
+          "duplicateChunks": 0,
+          "duplicateEntries": 0,
+          "identity": "764548c943d6aa270cfa45bdaf54fc0af39eb38f54ed497fdd10f9526fddff23"
+        },
+        {
+          "name": "second-restart",
+          "activationCount": 4,
+          "chunkCount": 75,
+          "entryCount": 177,
+          "duplicateChunks": 0,
+          "duplicateEntries": 0,
+          "identity": "764548c943d6aa270cfa45bdaf54fc0af39eb38f54ed497fdd10f9526fddff23"
+        }
+      ]
+    },
+    {
+      "name": "candidate checkouts remain clean",
+      "pass": true,
+      "evidence": {
+        "pi": {
+          "sha": "f67930bc712a9f68aab80c19ed003b1d3cf3ef6c",
+          "status": ""
+        },
+        "workflow": {
+          "sha": "f2543d8c2767f5382986a2a2b73eadb6a9033b19",
+          "status": ""
+        }
+      }
+    }
+  ],
+  "requestCount": 202,
+  "parentRequests": 113,
+  "mechanicsOnly": true
+}
