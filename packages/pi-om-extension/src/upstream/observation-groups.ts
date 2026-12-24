@@ -1,7 +1,8 @@
 /**
  * Vendored from @mastra/memory@1.41.0 (Apache-2.0), src/processors/observational-memory.
  * Copyright Mastra AI, Inc. Licensed under the Apache License, Version 2.0.
- * Local changes are limited to import paths and Mastra-only types.
+ * Local changes are limited to import paths, Mastra-only types, and exact serialized
+ * source-chunk lineage that survives reflection folds without inference from ranges or text.
  */
 // biome-ignore-all lint: verbatim upstream code
 
@@ -10,6 +11,11 @@ export interface ObservationGroup {
   range: string;
   content: string;
   kind?: string;
+  /**
+   * Verified source chunk ids carried through reflection folds. Absent on a base
+   * chunk group (whose id is the chunk id); an empty list means lineage is unavailable.
+   */
+  sourceChunks?: string[];
 }
 
 interface ReflectionObservationGroupSection {
@@ -185,7 +191,10 @@ function parseReflectionObservationGroupSections(
 }
 
 function stripReflectionGroupMetadata(body: string): string {
-  return body.replace(/^_range:\s*`[^`]*`_\s*\n?/m, "").trim();
+  return body
+    .replace(/^_kind:\s*reflection_\s*\n?/m, "")
+    .replace(/^_range:\s*`[^`]*`_\s*\n?/m, "")
+    .trim();
 }
 
 export function generateAnchorId(): string {
@@ -196,12 +205,13 @@ export function wrapInObservationGroup(
   observations: string,
   range: string,
   id = generateAnchorId(),
-  _sourceGroupIds?: string[],
+  sourceChunks?: readonly string[],
   kind?: string,
 ): string {
   const content = observations.trim();
+  const sourcesAttr = sourceChunks !== undefined ? ` sources="${sourceChunks.join(",")}"` : "";
   const kindAttr = kind ? ` kind="${kind}"` : "";
-  return `<observation-group id="${id}" range="${range}"${kindAttr}>\n${content}\n</observation-group>`;
+  return `<observation-group id="${id}" range="${range}"${sourcesAttr}${kindAttr}>\n${content}\n</observation-group>`;
 }
 
 export function parseObservationGroups(observations: string): ObservationGroup[] {
@@ -220,11 +230,20 @@ export function parseObservationGroups(observations: string): ObservationGroup[]
       continue;
     }
 
+    const rawSources = attributes.sources;
     groups.push({
       id,
       range,
       kind: attributes.kind,
       content: tag.content.trim(),
+      ...(rawSources !== undefined
+        ? {
+            sourceChunks:
+              rawSources.trim() === ""
+                ? []
+                : rawSources.split(",").map((sourceId) => sourceId.trim()),
+          }
+        : {}),
     });
   }
 
@@ -337,16 +356,16 @@ export function renderObservationGroupsForReflection(
   return result.replace(/\n{3,}/g, "\n\n").trim();
 }
 
-function getCanonicalGroupId(sectionHeading: string, fallbackIndex: number): string {
-  const match = sectionHeading.match(/`([^`]+)`/);
-  return match?.[1]?.trim() || `derived-group-${fallbackIndex + 1}`;
+const REFLECTION_SECTION_ID_PATTERN = /^`([^`\s"<>,]+)`$/;
+
+/** Only an exact, single backticked id is a verified group reference. */
+function getReflectionSectionGroupId(sectionHeading: string): string | undefined {
+  return REFLECTION_SECTION_ID_PATTERN.exec(sectionHeading.trim())?.[1];
 }
 
-function getContentLines(content: string): string[] {
-  return content
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean);
+/** Model text can quote serialized tags; never let it become a forged group boundary. */
+function neutralizeObservationGroupTags(content: string): string {
+  return content.replace(/<(\/?)observation-group/gi, "&lt;$1observation-group");
 }
 
 export function deriveObservationGroupProvenance(
@@ -358,47 +377,43 @@ export function deriveObservationGroupProvenance(
     return [];
   }
 
-  return sections.map((section, index) => {
-    const canonicalGroupId = getCanonicalGroupId(section.heading, index);
-    const identifiedGroup = groups.find((group) => group.id === canonicalGroupId);
-    const bodyLines = new Set(getContentLines(section.body));
+  const groupsById = new Map<string, ObservationGroup[]>();
+  for (const group of groups) {
+    const existing = groupsById.get(group.id);
+    if (existing) existing.push(group);
+    else groupsById.set(group.id, [group]);
+  }
+  const sectionCounts = new Map<string, number>();
+  for (const section of sections) {
+    const id = getReflectionSectionGroupId(section.heading);
+    if (id) sectionCounts.set(id, (sectionCounts.get(id) ?? 0) + 1);
+  }
 
-    const matchingGroups = groups.filter((group) =>
-      getContentLines(group.content).some((line) => bodyLines.has(line)),
-    );
-
-    const fallbackGroup = groups[Math.min(index, groups.length - 1)];
-    // A heading id pins the section to its own group, which is what keeps duplicate-content groups
-    // distinct. Another matched group only contributes provenance when it carries a line the section
-    // actually reflects and the identified group does not, so sharing a line alone cannot widen the
-    // persisted range to facts the reflection never carried.
-    const identifiedLines = new Set(getContentLines(identifiedGroup?.content ?? ""));
-    const contributingGroups = identifiedGroup
-      ? matchingGroups.filter(
-          (group) =>
-            group.id !== identifiedGroup.id &&
-            getContentLines(group.content).some(
-              (line) => bodyLines.has(line) && !identifiedLines.has(line),
-            ),
-        )
-      : [];
-
-    // Source order is preserved: opaque segments are spanned positionally from the first start to
-    // the last end, so leading with the heading's group would invert the span whenever the heading
-    // names a later source group whose section also carries an earlier one.
-    const resolvedGroups = identifiedGroup
-      ? groups.filter((group) => group === identifiedGroup || contributingGroups.includes(group))
-      : matchingGroups.length > 0
-        ? matchingGroups
-        : fallbackGroup
-          ? [fallbackGroup]
-          : [];
-
+  return sections.map((section) => {
+    const candidateId = getReflectionSectionGroupId(section.heading);
+    const matches = candidateId ? groupsById.get(candidateId) : undefined;
+    // Never map by position, a range envelope, matching body text, or an ambiguous/duplicate id.
+    const sourceGroup =
+      candidateId && matches?.length === 1 && sectionCounts.get(candidateId) === 1
+        ? matches[0]
+        : undefined;
+    const reflectedContent = neutralizeObservationGroupTags(section.body);
+    if (!sourceGroup) {
+      return {
+        id: generateAnchorId(),
+        range: combineObservationGroupRanges(groups),
+        kind: "reflection",
+        content: reflectedContent,
+        sourceChunks: [],
+      };
+    }
     return {
-      id: canonicalGroupId,
-      range: combineObservationGroupRanges(resolvedGroups),
+      id: generateAnchorId(),
+      range: sourceGroup.range,
       kind: "reflection",
-      content: section.body,
+      content: reflectedContent,
+      sourceChunks:
+        sourceGroup.sourceChunks !== undefined ? [...sourceGroup.sourceChunks] : [sourceGroup.id],
     };
   });
 }
@@ -421,16 +436,22 @@ export function reconcileObservationGroupsFromReflection(
   if (derivedGroups.length > 0) {
     return derivedGroups
       .map((group) =>
-        wrapInObservationGroup(group.content, group.range, group.id, undefined, group.kind),
+        wrapInObservationGroup(
+          group.content,
+          group.range,
+          group.id,
+          group.sourceChunks,
+          group.kind,
+        ),
       )
       .join("\n\n");
   }
 
   return wrapInObservationGroup(
-    normalizedContent,
+    neutralizeObservationGroupTags(normalizedContent),
     combineObservationGroupRanges(sourceGroups),
     generateAnchorId(),
-    undefined,
+    [],
     "reflection",
   );
 }
