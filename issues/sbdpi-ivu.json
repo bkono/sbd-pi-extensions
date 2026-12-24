@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-24T01:16:52Z",
+  "defer_until": "2027-01-23",
+  "description": "Separate backlog item, not an OM dependency. Installed Pi 1.10.0, synthetic provider, foreground and background. add9a75 shows both 5000 ms waits, unrelated to om_recall. Candidate 1471eea avoided both, for reference only. Evidence /tmp/opencode/om2.S0sOFL/log9/{exact-parent.nPHcDT,candidate.aFSMZt}. Preserve genuine async extension waits.",
+  "id": "sbdpi-ivu",
+  "labels": [],
+  "priority": 3,
+  "status": "deferred",
+  "title": "Minions wait five seconds for parent-only codemode and tool_search at child startup",
+  "type": "bug",
+  "updated_at": "2026-12-24T01:16:52Z"
+}
