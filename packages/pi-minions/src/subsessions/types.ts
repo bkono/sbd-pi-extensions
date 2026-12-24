@@ -6,6 +6,23 @@ import type {
   ThinkingLevel,
 } from "../types.js";
 
+/**
+ * Minimal parent tool attribution used by child tool sync. Pi supplies sourceInfo;
+ * older test seams may pass only a name.
+ */
+export interface ParentToolSourceInfo {
+  path?: string;
+  source?: string;
+  scope?: string;
+}
+
+export interface ParentToolDescriptor {
+  name: string;
+  sourceInfo?: ParentToolSourceInfo;
+}
+
+export type ParentToolRef = string | ParentToolDescriptor;
+
 export interface MinionSessionMetadata {
   sessionId: string;
   parentSession: string;
@@ -122,7 +139,7 @@ export interface CreateMinionSessionOptions {
   parentSystemPrompt?: string;
   signal?: AbortSignal;
   customTools?: import("@earendil-works/pi-coding-agent").ToolDefinition[];
-  parentToolNames?: string[];
+  parentToolNames?: readonly ParentToolRef[];
   /** Orchestrated-only comm tools. Spawn leaves this empty. */
   extraTools?: string[];
   /** Called exactly once when this child reaches terminal or its launch fails. */

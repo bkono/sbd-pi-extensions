@@ -34,9 +34,33 @@ import type {
   CreateMinionSessionOptions,
   MinionSessionHandle,
   MinionSessionMetadata,
+  ParentToolRef,
 } from "./types.js";
 
 const MINION_EXTENSION_EXCLUDE_FRAGMENTS = ["pi-minions", "pi-om-extension"];
+
+/** Name-only fallback for parent tool refs that carry no Pi sourceInfo. */
+const NAME_ONLY_BUILTIN_TOOLS = new Set([
+  "read",
+  "bash",
+  "powershell",
+  "edit",
+  "write",
+  "grep",
+  "find",
+  "ls",
+  "spawn",
+  "list_agents",
+  "halt",
+  "list_minion_types",
+  "list_minions",
+  "show_minion",
+  "learn_minions",
+  "orchestrate",
+  "codemode",
+  "tool_search",
+  ...PARENT_ONLY_MINION_TOOLS,
+]);
 
 /** AgentSession may re-queue events; bound the private-queue drain. */
 const SESSION_EVENT_QUEUE_DRAIN_LIMIT = 100;
@@ -45,6 +69,33 @@ const TRAILING_EVENT_MICROTASK_BUDGET = 8;
 
 export function shouldLoadExtensionInMinion(resolvedPath: string): boolean {
   return !MINION_EXTENSION_EXCLUDE_FRAGMENTS.some((fragment) => resolvedPath.includes(fragment));
+}
+
+function parentToolName(tool: ParentToolRef): string {
+  return typeof tool === "string" ? tool : tool.name;
+}
+
+/**
+ * A parent tool is a child tool-sync target only when its source is an extension
+ * the child loader actually loads. Pi built-ins (core tools and built-in extension
+ * tools such as codemode/tool_search), SDK custom tools and temporary CLI
+ * extensions are not loaded by the child session; excluded extensions and
+ * parent-only tools never register there.
+ */
+export function isChildToolSyncCandidate(
+  tool: ParentToolRef,
+  parentOnly: ReadonlySet<string> = contributedParentOnlyTools(),
+): boolean {
+  const name = parentToolName(tool);
+  if (name.length === 0 || parentOnly.has(name)) return false;
+  if (typeof tool === "string") return !NAME_ONLY_BUILTIN_TOOLS.has(name);
+  const sourceInfo = tool.sourceInfo;
+  if (!sourceInfo) return !NAME_ONLY_BUILTIN_TOOLS.has(name);
+  if (sourceInfo.source === "builtin" || sourceInfo.source === "sdk") return false;
+  if (sourceInfo.scope === "temporary") return false;
+  if (!sourceInfo.path) return !NAME_ONLY_BUILTIN_TOOLS.has(name);
+  if (sourceInfo.path.startsWith("builtin:") || sourceInfo.path.startsWith("<")) return false;
+  return shouldLoadExtensionInMinion(sourceInfo.path);
 }
 
 /** Beadwork inspection tools every child may use. String names only; do not import beadwork. */
@@ -121,7 +172,7 @@ function createDisposeOnce(
 
 export interface ChildToolAllowlistInput {
   roleAllowlist?: readonly string[];
-  parentCodingTools?: readonly string[];
+  parentCodingTools?: readonly ParentToolRef[];
   /** Orchestrated-only comm tools. Spawn leaves this empty so later tickets can union without rewriting. */
   extraTools?: readonly string[];
   currentActiveTools?: readonly string[];
@@ -144,7 +195,8 @@ export interface ChildToolAllowlistInput {
 export function computeChildActiveTools(input: ChildToolAllowlistInput): string[] {
   const parentOnly = input.parentOnlyTools ?? contributedParentOnlyTools();
   const role = input.roleAllowlist?.filter((name) => name.length > 0) ?? [];
-  const parent = input.parentCodingTools?.filter((name) => name.length > 0) ?? [];
+  const parent =
+    input.parentCodingTools?.map(parentToolName).filter((name) => name.length > 0) ?? [];
   const current = input.currentActiveTools?.filter((name) => name.length > 0) ?? [];
   const base = role.length > 0 ? role : parent.length > 0 ? parent : current;
 
@@ -1057,15 +1109,19 @@ export class SubsessionManager {
   private async waitForAsyncTools(
     id: string,
     session: ChildSession,
-    parentToolNames?: string[],
+    parentToolNames?: readonly ParentToolRef[],
     maxWait?: number,
   ): Promise<void> {
     if (!parentToolNames) return;
 
     const parentOnly = this.contributions.parentOnlyTools();
-    const expected = parentToolNames.filter(
-      (name) => !SubsessionManager.BUILTIN_TOOLS.has(name) && !parentOnly.has(name),
-    );
+    const expected = [
+      ...new Set(
+        parentToolNames
+          .filter((tool) => isChildToolSyncCandidate(tool, parentOnly))
+          .map(parentToolName),
+      ),
+    ];
     if (expected.length === 0) return;
 
     const POLL_INTERVAL = 200;
@@ -1123,25 +1179,6 @@ export class SubsessionManager {
       });
     }
   }
-
-  private static readonly BUILTIN_TOOLS = new Set([
-    "read",
-    "bash",
-    "edit",
-    "write",
-    "grep",
-    "find",
-    "ls",
-    "spawn",
-    "list_agents",
-    "halt",
-    "list_minion_types",
-    "list_minions",
-    "show_minion",
-    "learn_minions",
-    "orchestrate",
-    ...PARENT_ONLY_MINION_TOOLS,
-  ]);
 
   private getMetadata(id: string): MinionSessionMetadata | undefined {
     // Check cache first

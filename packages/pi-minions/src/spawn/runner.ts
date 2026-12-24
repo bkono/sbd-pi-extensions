@@ -14,6 +14,7 @@ import { modelPolicyFor } from "../model-context.js";
 import { type ModesConfig, selectModel } from "../model-policy.js";
 import { runMinionSession } from "../spawn.js";
 import type { SubsessionManager } from "../subsessions/manager.js";
+import type { ParentToolRef } from "../subsessions/types.js";
 import type { BatchMinionItem } from "../tools/spawn.js";
 import type { AgentTree } from "../tree.js";
 import type { AgentConfig, SpawnResult } from "../types.js";
@@ -84,7 +85,7 @@ export async function runSingleMinion(opts: {
     toolSync: { enabled: boolean; maxWait: number };
     modes: ModesConfig;
   };
-  parentToolNames: string[];
+  parentToolNames: readonly ParentToolRef[];
   subsessionManager: SubsessionManager;
   coordinator: BatchCoordinator;
   contributions: MinionsContributions;

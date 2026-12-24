@@ -137,7 +137,10 @@ async function executeSpawn(
     });
   }
 
-  const parentToolNames = pi.getAllTools().map((t) => t.name);
+  const parentToolNames = pi.getAllTools().map((tool) => ({
+    name: tool.name,
+    sourceInfo: tool.sourceInfo,
+  }));
   const assignedNames = new Set<string>();
   const reservedIds = new Set<string>();
 

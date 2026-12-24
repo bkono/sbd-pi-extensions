@@ -5,6 +5,7 @@ import {
   applyChildToolAllowlist,
   BEADWORK_CHILD_INSPECTION_TOOLS,
   computeChildActiveTools,
+  isChildToolSyncCandidate,
 } from "../subsessions/manager.js";
 
 const PARENT_CODING = ["read", "bash", "edit", "write", "grep", "spawn", "halt"];
@@ -138,6 +139,87 @@ describe("child tool allowlist formula", () => {
     expect(session.getActiveToolNames()).toContain("agent_tool");
     expect(session.getActiveToolNames()).not.toContain("om_recall");
     expect(session.getActiveToolNames()).not.toContain("beadwork_show");
+  });
+
+  it("selects only child-loaded extension tools for tool sync", () => {
+    const parentOnly = new Set(["om_recall"]);
+
+    expect(
+      isChildToolSyncCandidate(
+        {
+          name: "delayed_tool",
+          sourceInfo: { path: "/tmp/ext/delayed.ts", source: "local", scope: "user" },
+        },
+        parentOnly,
+      ),
+    ).toBe(true);
+    expect(
+      isChildToolSyncCandidate(
+        {
+          name: "package_tool",
+          sourceInfo: {
+            path: "/tmp/g1/packages/pi-files-extension/index.ts",
+            source: "/tmp/g1",
+            scope: "user",
+          },
+        },
+        parentOnly,
+      ),
+    ).toBe(true);
+
+    for (const tool of [
+      {
+        name: "read",
+        sourceInfo: { path: "builtin:read", source: "builtin", scope: "user" },
+      },
+      {
+        name: "codemode",
+        sourceInfo: { path: "builtin:codemode", source: "builtin", scope: "user" },
+      },
+      {
+        name: "tool_search",
+        sourceInfo: { path: "builtin:tool-search", source: "builtin", scope: "user" },
+      },
+      {
+        name: "sdk_tool",
+        sourceInfo: { path: "<sdk:sdk_tool>", source: "sdk", scope: "temporary" },
+      },
+      {
+        name: "cli_tool",
+        sourceInfo: { path: "/tmp/ext/cli.ts", source: "./ext.ts", scope: "temporary" },
+      },
+      {
+        name: "spawn",
+        sourceInfo: {
+          path: "/tmp/g1/packages/pi-minions/index.ts",
+          source: "/tmp/g1",
+          scope: "user",
+        },
+      },
+      {
+        name: "other_om_tool",
+        sourceInfo: {
+          path: "/tmp/g1/packages/pi-om-extension/index.ts",
+          source: "/tmp/g1",
+          scope: "user",
+        },
+      },
+      {
+        name: "om_recall",
+        sourceInfo: { path: "/tmp/ext/probe.ts", source: "local", scope: "user" },
+      },
+    ]) {
+      expect(isChildToolSyncCandidate(tool, parentOnly)).toBe(false);
+    }
+  });
+
+  it("keeps name-only fallback for built-ins and genuine delayed tools", () => {
+    expect(isChildToolSyncCandidate("read", new Set())).toBe(false);
+    expect(isChildToolSyncCandidate("spawn", new Set())).toBe(false);
+    expect(isChildToolSyncCandidate({ name: "halt" }, new Set())).toBe(false);
+    expect(isChildToolSyncCandidate("codemode", new Set())).toBe(false);
+    expect(isChildToolSyncCandidate("tool_search", new Set())).toBe(false);
+    expect(isChildToolSyncCandidate("delayed_tool", new Set())).toBe(true);
   });
 
   it("strips late-registered beadwork mutations on re-apply", () => {
