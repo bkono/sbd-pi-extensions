@@ -5,6 +5,8 @@
     "sbdpi-cvz.2"
   ],
   "blocks": [],
+  "closed_at": "2026-12-24T07:53:34Z",
+  "close_reason": "Joined review and installed verification passed on the pinned pair.",
   "created": "2026-12-24T06:45:03Z",
   "description": "Read plan revision 1 via `git show 5329a955f204:attachments/sbdpi-cvz/plan.md`, §F. Integration owner joins the two clean candidates after both inputs exist. Own test setup and evidence, not another runtime or grader. Check both repos' gates. Get fresh non-author review of the combined implementation including maintainability and the grant boundary. Return concrete fixes to their owner and settle them before pinning final commits. A separate fresh non-author verifier owns the one simulation on that pair. No deployed or live-model test.\n\n## Predicate\nThe installed pair carries the assignment, loaded instructions, latest correction and delegation evidence through a sustained run, pressure, wake, compactions and restart. Other parents and native children remain isolated except for explicit revocable scoped lookup. The same final pair has clean gates, review and independent evidence. No component-only pass or claim of multi-day reliability.\n\n## Evidence\nUse §F steps 1–3 in an isolated current Pi with a local scripted provider, actual packaged entries and synthetic sessions. Check command completion and one toggle per invocation, both child modes, grant vs sibling, stable prefix then same-request relief, reflection, original evidence first and a paused correction through native then OM compaction and interrupted restart. Inspect provider input and persisted entries. Attach host version, both SHAs, reproducible steps, observations, review dispositions, gate outputs and verifier verdict to the epic. Leave inconclusive proof open. Real-session analysis comes later.",
   "id": "sbdpi-cvz.3",
@@ -21,7 +23,7 @@
     }
   ],
   "priority": 1,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Verify the paired candidates in one installed Pi simulation",
   "type": "task",
   "updated_at": "2026-12-24T07:53:34Z"
