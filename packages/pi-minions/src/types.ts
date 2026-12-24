@@ -178,6 +178,48 @@ export interface AgentNode {
   lastPeerError?: string;
 }
 
+export const ObservationGroupReferencesSchema = Type.Optional(
+  Type.Array(
+    Type.String({
+      minLength: 1,
+      pattern: "\\S",
+      description: "An observation-group reference from the parent's active OM memory.",
+    }),
+    {
+      minItems: 1,
+      description:
+        "Explicit observation-group references to grant only this task a task-local read-only parent_recall tool. Omit for no grant.",
+    },
+  ),
+);
+
+export interface ParsedObservationGroups {
+  ok: boolean;
+  groups: string[];
+  error?: string;
+}
+
+/** Normalize explicit task observation-group references, rejecting malformed input. */
+export function parseObservationGroups(value: unknown): ParsedObservationGroups {
+  if (value === undefined) return { ok: true, groups: [] };
+  if (!Array.isArray(value)) {
+    return { ok: false, groups: [], error: "observationGroups must be an array of strings" };
+  }
+  const groups: string[] = [];
+  for (const raw of value) {
+    if (typeof raw !== "string" || raw.trim().length === 0) {
+      return {
+        ok: false,
+        groups: [],
+        error: "observationGroups entries must be non-empty strings",
+      };
+    }
+    const ref = raw.trim();
+    if (!groups.includes(ref)) groups.push(ref);
+  }
+  return { ok: true, groups };
+}
+
 export const OrchestratedTaskDescriptorSchema = Type.Object({
   task: Type.String({
     description: "Complete child prompt. The caller supplies this; it is not wrapped.",
@@ -194,6 +236,7 @@ export const OrchestratedTaskDescriptorSchema = Type.Object({
   taskType: Type.Optional(TaskTypeSchema),
   model: Type.Optional(Type.String({ description: "Override the child's model" })),
   domain: Type.Optional(OrchestrationDomainSchema),
+  observationGroups: ObservationGroupReferencesSchema,
 });
 export type OrchestratedTaskDescriptor = Static<typeof OrchestratedTaskDescriptorSchema>;
 

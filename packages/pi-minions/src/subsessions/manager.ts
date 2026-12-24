@@ -14,7 +14,11 @@ import {
   replayActivity,
   sessionRecordsToActivityEvents,
 } from "../activity.js";
-import { contributedParentOnlyTools } from "../contributions.js";
+import {
+  activeContributions,
+  contributedParentOnlyTools,
+  type MinionsContributions,
+} from "../contributions.js";
 import { logger } from "../logger.js";
 import { PARENT_ONLY_MINION_TOOLS } from "../orchestration/comm.js";
 import type { ActivitySnapshot } from "../types.js";
@@ -88,12 +92,41 @@ function safeObserverError(err: unknown): string {
   return "error";
 }
 
+function createDisposeOnce(
+  id: string,
+  dispose: (() => void | Promise<void>) | undefined,
+): () => Promise<void> {
+  let started: Promise<void> | undefined;
+  return () => {
+    if (started) return started;
+    if (!dispose) {
+      started = Promise.resolve();
+      return started;
+    }
+    try {
+      const result = dispose();
+      started = Promise.resolve(result).catch((err: unknown) => {
+        logger.warn("subsession", "on-dispose-error", {
+          childId: id,
+          error: safeObserverError(err),
+        });
+      });
+    } catch (err) {
+      logger.warn("subsession", "on-dispose-error", { childId: id, error: safeObserverError(err) });
+      started = Promise.resolve();
+    }
+    return started;
+  };
+}
+
 export interface ChildToolAllowlistInput {
   roleAllowlist?: readonly string[];
   parentCodingTools?: readonly string[];
   /** Orchestrated-only comm tools. Spawn leaves this empty so later tickets can union without rewriting. */
   extraTools?: readonly string[];
   currentActiveTools?: readonly string[];
+  /** Parent-scoped parent-only tool names. Defaults to the live aggregate. */
+  parentOnlyTools?: ReadonlySet<string>;
 }
 
 /**
@@ -109,7 +142,7 @@ export interface ChildToolAllowlistInput {
  * late registration; this formula strips them from the active set.
  */
 export function computeChildActiveTools(input: ChildToolAllowlistInput): string[] {
-  const parentOnly = contributedParentOnlyTools();
+  const parentOnly = input.parentOnlyTools ?? contributedParentOnlyTools();
   const role = input.roleAllowlist?.filter((name) => name.length > 0) ?? [];
   const parent = input.parentCodingTools?.filter((name) => name.length > 0) ?? [];
   const current = input.currentActiveTools?.filter((name) => name.length > 0) ?? [];
@@ -257,6 +290,7 @@ interface ChildRecord {
   turnCount: number;
   unsubscribe: () => void;
   abortCleanup?: () => void;
+  releaseDispose: () => Promise<void>;
   disposePromise?: Promise<void>;
   sessionPath?: string;
   /** Accepted followUp continuations that have not gone idle yet. */
@@ -274,16 +308,19 @@ export class SubsessionManager {
   private unsubscribers = new Map<string, () => void>();
   private shutdown = false;
   private pendingAborts = new Set<string>();
+  private pendingLaunches = new Map<string, () => Promise<void>>();
   private sessionPaths = new Map<string, string>();
   private readonly createChildRuntime: CreateChildRuntime;
+  private readonly contributions: MinionsContributions;
 
   constructor(
     private cwd: string,
     private parentSessionPath: string,
     public readonly eventBus?: EventBus,
-    options?: { createChildRuntime?: CreateChildRuntime },
+    options?: { createChildRuntime?: CreateChildRuntime; contributions?: MinionsContributions },
   ) {
     this.createChildRuntime = options?.createChildRuntime ?? defaultCreateChildRuntime;
+    this.contributions = options?.contributions ?? activeContributions();
   }
 
   /** Emit progress events via EventBus for parent to receive */
@@ -304,15 +341,37 @@ export class SubsessionManager {
    * Foreground spawn waits via `handle.wait()`; orchestrate does not.
    */
   async startChild(options: CreateMinionSessionOptions): Promise<MinionSessionHandle> {
+    const releaseDispose = createDisposeOnce(options.id, options.onDispose);
+    this.pendingLaunches.set(options.id, releaseDispose);
+    try {
+      return await this.startChildInner(options, releaseDispose);
+    } catch (err) {
+      this.pendingAborts.delete(options.id);
+      await releaseDispose();
+      throw err;
+    } finally {
+      if (this.pendingLaunches.get(options.id) === releaseDispose) {
+        this.pendingLaunches.delete(options.id);
+      }
+    }
+  }
+
+  private async startChildInner(
+    options: CreateMinionSessionOptions,
+    releaseDispose: () => Promise<void>,
+  ): Promise<MinionSessionHandle> {
     if (this.shutdown) {
+      void releaseDispose();
       throw new Error("SubsessionManager is shut down; further start is rejected");
     }
 
     const { id, name, task, config, spawnedBy, signal } = options;
     if (this.consumePendingAbort(id) || this.terminals.has(id)) {
-      return this.finishAbortedStart(id);
+      void releaseDispose();
+      return this.finishAbortedStart(id, releaseDispose);
     }
     if (this.activeHandles.has(id) && !this.terminals.has(id)) {
+      void releaseDispose();
       throw new Error(`Child ${id} is already running`);
     }
 
@@ -347,8 +406,9 @@ export class SubsessionManager {
     const session = runtime.session;
     this.rememberSessionPath(id, sessionPath);
     await this.rejectStartIfShutdown(id, runtime);
+    if (this.shutdown) await this.rejectStartIfShutdown(id, runtime);
     if (this.consumePendingAbort(id) || this.terminals.has(id)) {
-      return this.finishAbortedStart(id, sessionPath, runtime);
+      return this.finishAbortedStart(id, releaseDispose, sessionPath, runtime);
     }
 
     if (config.thinking) session.setThinkingLevel(config.thinking);
@@ -366,6 +426,7 @@ export class SubsessionManager {
       currentFullText: "",
       turnCount: 0,
       unsubscribe: () => {},
+      releaseDispose,
       pendingMail: 0,
       deliveryTail: Promise.resolve(),
       sessionPath,
@@ -381,7 +442,7 @@ export class SubsessionManager {
       });
       await this.rejectStartIfShutdown(id);
       if (this.consumePendingAbort(id) || this.terminals.has(id) || child.terminal) {
-        return this.finishAbortedStart(id, sessionPath);
+        return this.finishAbortedStart(id, releaseDispose, sessionPath);
       }
       this.applyTools(id);
 
@@ -389,7 +450,7 @@ export class SubsessionManager {
         await this.waitForAsyncTools(id, session, options.parentToolNames, options.toolSyncMaxWait);
         await this.rejectStartIfShutdown(id);
         if (this.consumePendingAbort(id) || this.terminals.has(id) || child.terminal) {
-          return this.finishAbortedStart(id, sessionPath);
+          return this.finishAbortedStart(id, releaseDispose, sessionPath);
         }
         this.applyTools(id);
       }
@@ -510,7 +571,10 @@ export class SubsessionManager {
 
     const child = this.children.get(id);
     this.terminals.set(id, event);
-    if (child) child.terminal = event;
+    if (child) {
+      child.terminal = event;
+      void child.releaseDispose();
+    }
 
     const metadataStatus: MinionSessionMetadata["status"] =
       event.class === "settled" ? "completed" : event.class;
@@ -572,6 +636,7 @@ export class SubsessionManager {
       roleAllowlist: child.options.config.tools,
       parentCodingTools: child.options.parentToolNames,
       extraTools: child.options.extraTools,
+      parentOnlyTools: this.contributions.parentOnlyTools(),
     });
     logger.info("subsession", "tools-filtered", { childId: id, tools: names });
     return names;
@@ -583,14 +648,22 @@ export class SubsessionManager {
    */
   async disposeAll(): Promise<void> {
     this.shutdown = true;
+    const pendingReleases = [...this.pendingLaunches.values()];
+    // Revoke pending-launch grants synchronously before awaiting anything.
+    for (const release of pendingReleases) void release();
     const ids = [...this.children.keys()];
     // Abort every child before awaiting any teardown: disposal now waits on each child's
     // session_shutdown handlers, and siblings must not keep running behind a slow one.
     for (const id of ids) this.abortChild(id);
-    await Promise.all(ids.map((id) => this.disposeChild(id)));
+    await Promise.all([
+      ...ids.map((id) => this.disposeChild(id)),
+      ...pendingReleases.map((release) => release()),
+    ]);
   }
 
   abortSession(id: string): boolean {
+    const pendingRelease = this.pendingLaunches.get(id);
+    if (pendingRelease) void pendingRelease();
     const handle = this.activeHandles.get(id);
     if (handle) {
       this.pendingAborts.delete(id);
@@ -617,6 +690,7 @@ export class SubsessionManager {
 
   private async finishAbortedStart(
     id: string,
+    releaseDispose: () => Promise<void>,
     sessionPath = "",
     runtime?: ChildRuntime,
   ): Promise<MinionSessionHandle> {
@@ -636,6 +710,7 @@ export class SubsessionManager {
       }
       this.commitSyntheticAbort(id);
     }
+    await releaseDispose();
     logger.debug("subsession", "created-aborted", { id, path: sessionPath });
     return this.buildHandle(id, sessionPath);
   }
@@ -810,6 +885,7 @@ export class SubsessionManager {
     child.abortCleanup?.();
     this.activeSessions.delete(id);
     this.activeHandles.delete(id);
+    const disposePromise = child.releaseDispose();
 
     try {
       child.session.abortBash?.();
@@ -825,6 +901,7 @@ export class SubsessionManager {
         /* ignore */
       }
     }
+    await disposePromise;
 
     this.children.delete(id);
   }
@@ -985,7 +1062,7 @@ export class SubsessionManager {
   ): Promise<void> {
     if (!parentToolNames) return;
 
-    const parentOnly = contributedParentOnlyTools();
+    const parentOnly = this.contributions.parentOnlyTools();
     const expected = parentToolNames.filter(
       (name) => !SubsessionManager.BUILTIN_TOOLS.has(name) && !parentOnly.has(name),
     );

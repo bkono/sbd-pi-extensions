@@ -2,6 +2,7 @@ import type { AgentToolResult, ExtensionContext } from "@earendil-works/pi-codin
 import { Type } from "typebox";
 import { discoverAgents } from "../agents.js";
 import { getConfig } from "../config.js";
+import type { MinionsContributions } from "../contributions.js";
 
 export const ListAgentsParams = Type.Object(
   {},
@@ -18,7 +19,7 @@ export interface AgentInfo {
   thinking?: string;
 }
 
-export function listAgents() {
+export function listAgents(contributions?: MinionsContributions) {
   return async function execute(
     _toolCallId: string,
     _params: Record<string, never>,
@@ -26,7 +27,7 @@ export function listAgents() {
     _onUpdate: undefined,
     ctx: ExtensionContext,
   ): Promise<AgentToolResult<AgentInfo[]>> {
-    const { agents } = discoverAgents(ctx.cwd, "both");
+    const { agents } = discoverAgents(ctx.cwd, "both", { contributions });
     const piConfig = getConfig(ctx);
 
     const lines: string[] = [];

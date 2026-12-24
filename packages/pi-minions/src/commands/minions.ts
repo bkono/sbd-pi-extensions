@@ -1,6 +1,7 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { discoverAgents } from "../agents.js";
 import { getConfig } from "../config.js";
+import type { MinionsContributions } from "../contributions.js";
 import { logger } from "../logger.js";
 import { getMinionsSkill } from "../skill.js";
 import type { EventBus } from "../subsessions/event-bus.js";
@@ -98,8 +99,11 @@ async function showMinionWithCycling(
   }
 }
 
-export function showListMinions(ctx: ExtensionCommandContext) {
-  const { agents } = discoverAgents(ctx.cwd, "both");
+export function showListMinions(
+  ctx: ExtensionCommandContext,
+  contributions?: MinionsContributions,
+) {
+  const { agents } = discoverAgents(ctx.cwd, "both", { contributions });
   const config = getConfig(ctx);
   const lines = ["Available minion types:"];
   if (config.allowEphemeral) {
@@ -115,7 +119,11 @@ export function showListMinions(ctx: ExtensionCommandContext) {
   logger.debug("minions:cmd", "list-complete", { agentCount: agents.length });
 }
 
-export function createMinionsHandler(tree: AgentTree, eventBus: EventBus) {
+export function createMinionsHandler(
+  tree: AgentTree,
+  eventBus: EventBus,
+  contributions?: MinionsContributions,
+) {
   return async function handler(args: string, ctx: ExtensionCommandContext): Promise<void> {
     logger.debug("minions:cmd", "handler-called", { args: args.trim() || "(empty)" });
 
@@ -132,7 +140,7 @@ export function createMinionsHandler(tree: AgentTree, eventBus: EventBus) {
 
     if (parsed.action === "list") {
       logger.debug("minions:cmd", "list");
-      showListMinions(ctx);
+      showListMinions(ctx, contributions);
       return;
     }
 
@@ -159,7 +167,7 @@ export function createMinionsHandler(tree: AgentTree, eventBus: EventBus) {
     }
 
     if (parsed.action === "modes") {
-      await createModesHandler(tree)(ctx);
+      await createModesHandler(tree, undefined, contributions)(ctx);
       return;
     }
 

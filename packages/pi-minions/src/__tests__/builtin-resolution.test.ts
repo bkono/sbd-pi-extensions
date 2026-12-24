@@ -296,6 +296,7 @@ describe("builtin agent resolution", () => {
       "taskType",
       "model",
       "domain",
+      "observationGroups",
     ]);
     expect(
       Check(OrchestratedTaskDescriptorSchema, { task: "x", description: "y", agent: "worker" }),

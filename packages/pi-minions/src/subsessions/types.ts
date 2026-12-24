@@ -125,6 +125,8 @@ export interface CreateMinionSessionOptions {
   parentToolNames?: string[];
   /** Orchestrated-only comm tools. Spawn leaves this empty. */
   extraTools?: string[];
+  /** Called exactly once when this child reaches terminal or its launch fails. */
+  onDispose?: () => void | Promise<void>;
   toolSyncEnabled?: boolean;
   toolSyncMaxWait?: number;
   onToolActivity?: (activity: {
