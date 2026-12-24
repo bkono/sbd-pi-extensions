@@ -10,6 +10,12 @@
   "id": "sbdpi-cvz.3",
   "labels": [],
   "parent": "sbdpi-cvz",
+  "comments": [
+    {
+      "text": "Joined review complete. Independent installed verification on Pi f67930b and workflow f2543d8. Draft PRs bkono/sbd-pi-extensions#27 and bkono/sbd-workflow#21. No separate rollout.",
+      "timestamp": "2026-12-24T07:33:57Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Verify the paired candidates in one installed Pi simulation",
