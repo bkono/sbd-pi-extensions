@@ -19,11 +19,15 @@
     {
       "text": "Holding 6b2ee27. Re-observation spans can cross a live chunk. Post-compaction sweep can orphan an unread result. Fix scheduling and shared pair retention before .12.",
       "timestamp": "2026-12-24T00:32:02Z"
+    },
+    {
+      "text": "47b35bb resolves crossing spans and sweep. Holding for orphan stall fix: later conversation in covered interval must inform safe prefix selection for stale call.",
+      "timestamp": "2026-12-24T00:42:34Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Use live ordered chunk coverage and decline compaction without progress",
   "type": "task",
-  "updated_at": "2026-12-24T00:32:02Z"
+  "updated_at": "2026-12-24T00:42:34Z"
 }
