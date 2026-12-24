@@ -13,9 +13,15 @@
   "id": "sbdpi-h8w.7",
   "labels": [],
   "parent": "sbdpi-h8w",
+  "comments": [
+    {
+      "text": "Accepted ac5749a after parser fix review. Shared section removal preserves inline XML, both observer paths carry canonical entry/message IDs. 2422 tests passed, green tree 4a16ab5b, log7/green.",
+      "timestamp": "2026-12-24T00:12:05Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Ground observation and reflection in the protected request and source entries",
   "type": "task",
-  "updated_at": "2026-12-23T23:50:30Z"
+  "updated_at": "2026-12-24T00:12:05Z"
 }
