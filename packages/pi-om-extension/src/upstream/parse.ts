@@ -15,13 +15,24 @@ interface ParsedMemorySection {
   threadTitle: string;
 }
 
-/** Remove retired task/reply hint blocks and tags from model output. */
-function stripRetiredHintTags(content: string): string {
-  return content
-    .replace(/<current-task>[\s\S]*?<\/current-task>/gi, "")
-    .replace(/<suggested-response>[\s\S]*?<\/suggested-response>/gi, "")
-    .replace(/<\/?(?:current-task|suggested-response)>/gi, "")
-    .replace(/<thread-title>[\s\S]*?<\/thread-title>/gi, "");
+const RETIRED_HINT_TAGS = ["current-task", "suggested-response"] as const;
+const REFLECTOR_UNSOLICITED_TAGS = [...RETIRED_HINT_TAGS, "thread-title"] as const;
+
+/**
+ * Remove standalone unsolicited XML sections: an opening tag at the start of a line
+ * through its matching closing tag at the end of a line. Inline literals quoted inside
+ * observation text (for example a bullet naming the literal XML) are preserved.
+ */
+function stripUnsolicitedSections(content: string, tags: readonly string[]): string {
+  let stripped = content;
+  for (const tag of tags) {
+    const section = new RegExp(
+      `^[ \\t]*<${tag}>(?:[^\\r\\n]*?<\\/${tag}>[ \\t]*(?:\\r?\\n|$)|[\\s\\S]*?^[ \\t]*<\\/${tag}>[ \\t]*(?:\\r?\\n|$))`,
+      "gim",
+    );
+    stripped = stripped.replace(section, "");
+  }
+  return stripped;
 }
 
 /**
@@ -29,10 +40,7 @@ function stripRetiredHintTags(content: string): string {
  * Extracts content from <observations> and <thread-title> tags, ignoring retired hints.
  */
 export function parseMemorySectionXml(rawContent: string): ParsedMemorySection {
-  const content = rawContent
-    .replace(/<current-task>[\s\S]*?<\/current-task>/gi, "")
-    .replace(/<suggested-response>[\s\S]*?<\/suggested-response>/gi, "")
-    .replace(/<\/?(?:current-task|suggested-response)>/gi, "");
+  const content = stripUnsolicitedSections(rawContent, RETIRED_HINT_TAGS);
   const result: ParsedMemorySection = {
     observations: "",
     threadTitle: "",
@@ -463,7 +471,7 @@ interface ParsedReflectorSection {
  * Extracts only <observations>, ignoring retired hint tags and titles.
  */
 export function parseReflectorSectionXml(rawContent: string): ParsedReflectorSection {
-  const content = stripRetiredHintTags(rawContent);
+  const content = stripUnsolicitedSections(rawContent, REFLECTOR_UNSOLICITED_TAGS);
   const result: ParsedReflectorSection = {
     observations: "",
   };

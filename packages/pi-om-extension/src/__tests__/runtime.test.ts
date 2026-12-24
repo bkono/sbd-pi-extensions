@@ -57,6 +57,9 @@ describe("SessionOM", () => {
     const hang = deferred<string>();
     let observerEntered = false;
     let observerResolved = false;
+    void hang.promise.then(() => {
+      observerResolved = true;
+    });
     registry.respond = () => {
       observerEntered = true;
       return hang.promise;
@@ -82,9 +85,6 @@ describe("SessionOM", () => {
     expect(om.snapshot(host).bufferInFlight).toBe(true);
     expect(om.snapshot(host).status.pendingTokens).toBeGreaterThan(50_000);
     expect(om.snapshot(host).status.mustBlock).toBe(false);
-    hang.promise.then(() => {
-      observerResolved = true;
-    });
     hang.resolve(OBSERVATION_RESPONSE);
     await om.settled();
     expect(observerResolved).toBe(true);

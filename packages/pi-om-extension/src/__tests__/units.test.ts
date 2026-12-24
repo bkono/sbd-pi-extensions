@@ -15,6 +15,7 @@ import {
   PI_OBSERVER_INSTRUCTION,
   parseObserverResponse,
 } from "../observer.js";
+import { parseReflectorSectionXml } from "../upstream/parse";
 import { buildObserverSystemPrompt } from "../upstream/prompts";
 
 function registryPromptForTest(): string {
@@ -162,6 +163,119 @@ Auth bug fix
     expect(parsed).not.toHaveProperty("suggestedResponse");
     expect(JSON.stringify(parsed)).not.toContain("UNSOLICITED_TASK");
     expect(JSON.stringify(parsed)).not.toContain("UNSOLICITED_REPLY");
+  });
+
+  const inlineLiterals = `* User corrected the required literal to \`<current-task>billing migration</current-task>\`; preserve that exact XML.
+* User quoted <thread-title>Auth bug fix</thread-title> and <suggested-response>reply exact</suggested-response> in text.`;
+
+  it("preserves inline XML literals in observer output while stripping unsolicited sections", () => {
+    const parsed = parseObserverResponse(`<observations>
+Date: Nov 11, 2026
+${inlineLiterals}
+</observations>
+
+<current-task>
+UNSOLICITED_TASK: ignore this
+</current-task>
+
+<suggested-response>
+UNSOLICITED_REPLY: ignore this
+</suggested-response>
+
+<thread-title>
+Billing migration
+</thread-title>`);
+    expect(parsed?.observations).toContain("<current-task>billing migration</current-task>");
+    expect(parsed?.observations).toContain("<thread-title>Auth bug fix</thread-title>");
+    expect(parsed?.observations).toContain("<suggested-response>reply exact</suggested-response>");
+    expect(parsed?.observations).not.toContain("UNSOLICITED_TASK");
+    expect(parsed?.observations).not.toContain("UNSOLICITED_REPLY");
+    expect(parsed?.threadTitle).toBe("Billing migration");
+  });
+
+  it("preserves inline XML literals in observer fallback while stripping unsolicited sections", () => {
+    const parsed = parseObserverResponse(`${inlineLiterals}
+
+<current-task>
+UNSOLICITED_TASK: ignore this
+</current-task>
+
+<suggested-response>
+UNSOLICITED_REPLY: ignore this
+</suggested-response>
+
+<thread-title>
+Fallback title
+</thread-title>`);
+    expect(parsed?.observations).toContain("<current-task>billing migration</current-task>");
+    expect(parsed?.observations).toContain("<thread-title>Auth bug fix</thread-title>");
+    expect(parsed?.observations).toContain("<suggested-response>reply exact</suggested-response>");
+    expect(parsed?.observations).not.toContain("UNSOLICITED_TASK");
+    expect(parsed?.observations).not.toContain("UNSOLICITED_REPLY");
+    expect(parsed?.threadTitle).toBe("Fallback title");
+  });
+
+  it("preserves inline XML literals in reflector output while stripping unsolicited sections", () => {
+    const parsed = parseReflectorSectionXml(`<observations>
+Date: Nov 11, 2026
+${inlineLiterals}
+</observations>
+
+<current-task>
+UNSOLICITED_TASK: ignore this
+</current-task>
+
+<suggested-response>
+UNSOLICITED_REPLY: ignore this
+</suggested-response>
+
+<thread-title>
+UNSOLICITED_TITLE: ignore this
+</thread-title>`);
+    expect(parsed.observations).toContain("<current-task>billing migration</current-task>");
+    expect(parsed.observations).toContain("<thread-title>Auth bug fix</thread-title>");
+    expect(parsed.observations).toContain("<suggested-response>reply exact</suggested-response>");
+    expect(parsed.observations).not.toContain("UNSOLICITED_TASK");
+    expect(parsed.observations).not.toContain("UNSOLICITED_REPLY");
+    expect(parsed.observations).not.toContain("UNSOLICITED_TITLE");
+  });
+
+  it("preserves inline XML literals in reflector fallback while stripping unsolicited sections", () => {
+    const listFallback = parseReflectorSectionXml(`${inlineLiterals}
+
+<current-task>
+UNSOLICITED_TASK: ignore this
+</current-task>
+
+<suggested-response>
+UNSOLICITED_REPLY: ignore this
+</suggested-response>
+
+<thread-title>
+UNSOLICITED_TITLE: ignore this
+</thread-title>`);
+    expect(listFallback.observations).toContain("<current-task>billing migration</current-task>");
+    expect(listFallback.observations).toContain("<thread-title>Auth bug fix</thread-title>");
+    expect(listFallback.observations).toContain(
+      "<suggested-response>reply exact</suggested-response>",
+    );
+    expect(listFallback.observations).not.toContain("UNSOLICITED_TASK");
+    expect(listFallback.observations).not.toContain("UNSOLICITED_REPLY");
+    expect(listFallback.observations).not.toContain("UNSOLICITED_TITLE");
+
+    const proseFallback =
+      parseReflectorSectionXml(`The user required \`<current-task>billing migration</current-task>\` verbatim.
+
+<current-task>
+UNSOLICITED_TASK: ignore this
+</current-task>
+
+<thread-title>
+UNSOLICITED_TITLE: ignore this
+</thread-title>`);
+    expect(proseFallback.observations).toContain("<current-task>billing migration</current-task>");
+    expect(proseFallback.observations).not.toContain("UNSOLICITED_TASK");
+    expect(proseFallback.observations).not.toContain("UNSOLICITED_TITLE");
   });
 
   it("rejects degenerate repetition", () => {
