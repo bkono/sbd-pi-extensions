@@ -21,11 +21,15 @@
     {
       "text": "Workflow PR #20 pushed efbd43b; sanitized installer environment, explicit temporary --dir and filtered child event evidence. Gates 71 tests/lint/typecheck green. Earlier exploratory opencode.json restoration verified by comparing all 663 bytes against pre-restore backup captured in tool log. No additional host writes found. Rerun only under clean outer env after Pi fix.",
       "timestamp": "2026-12-24T00:21:20Z"
+    },
+    {
+      "text": "Negative control: env -i bash wrapper /tmp/opencode/om2.S0sOFL/control.sh g1 negative, hardened efbd43b plus ed9f4b5 fails only child-startup-no-tool-sync-timeout. Run log9/negative.sipPUU.",
+      "timestamp": "2026-12-24T00:22:56Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Prove the installed toggle and child isolation in the Pi terminal",
   "type": "task",
-  "updated_at": "2026-12-24T00:21:20Z"
+  "updated_at": "2026-12-24T00:22:56Z"
 }
