@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "unknown",
   "blocked_by": [
     "sbdpi-cvz.1",
     "sbdpi-cvz.2"
@@ -11,8 +11,8 @@
   "labels": [],
   "parent": "sbdpi-cvz",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "Verify the paired candidates in one installed Pi simulation",
   "type": "task",
-  "updated_at": "2026-12-24T06:45:03Z"
+  "updated_at": "2026-12-24T07:33:57Z"
 }
