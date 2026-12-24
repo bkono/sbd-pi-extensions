@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-24T06:45:03Z",
+  "description": "Canonical plan: attached plan.md (revision 1, blob 4e63f26e94). Start with that file, not the superseded OM-2 graph. One complete outcome: the parent keeps its instructions, corrections, delegated ownership and access to original evidence through repeated replacements and restart. New parents stay off and children stay native. No staged rollout. Planning only until Bryan separately authorizes execution. Close only on the joined verdict with both SHAs and evidence. No Hashline, live data, spending, settings changes or old branch work.",
+  "id": "sbdpi-cvz",
+  "labels": [],
+  "priority": 1,
+  "status": "open",
+  "title": "Keep a selected Pi parent on assignment across memory replacements",
+  "type": "epic",
+  "updated_at": "2026-12-24T06:45:03Z"
+}
