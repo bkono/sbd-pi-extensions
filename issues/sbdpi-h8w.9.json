@@ -13,9 +13,15 @@
   "id": "sbdpi-h8w.9",
   "labels": [],
   "parent": "sbdpi-h8w",
+  "comments": [
+    {
+      "text": "Installed proof 83398bc + ed9f4b5 in log9/final found 5s async-tools-timeout for codemode,tool_search in both child paths. Pi fix underway on om2/child-sync at add9a75. Checking exploratory XDG spill restoration separately before rerun.",
+      "timestamp": "2026-12-24T00:10:50Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Prove the installed toggle and child isolation in the Pi terminal",
   "type": "task",
-  "updated_at": "2026-12-23T23:50:30Z"
+  "updated_at": "2026-12-24T00:10:50Z"
 }
