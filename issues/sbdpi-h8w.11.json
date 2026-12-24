@@ -12,9 +12,15 @@
   "id": "sbdpi-h8w.11",
   "labels": [],
   "parent": "sbdpi-h8w",
+  "comments": [
+    {
+      "text": "Holding f1afd4c. Model tags in observer output can inject groups and missing lineage on a reflection can inherit a chunk ID. Shared boundary fixes and replay regressions underway before .15.",
+      "timestamp": "2026-12-24T00:32:02Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Preserve delegation ownership and exact group provenance through reflection",
   "type": "task",
-  "updated_at": "2026-12-24T00:12:05Z"
+  "updated_at": "2026-12-24T00:32:02Z"
 }
