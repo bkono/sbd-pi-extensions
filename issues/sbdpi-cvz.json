@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "OpenCode",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-24T06:45:03Z",
@@ -7,8 +7,8 @@
   "id": "sbdpi-cvz",
   "labels": [],
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "Keep a selected Pi parent on assignment across memory replacements",
   "type": "epic",
-  "updated_at": "2026-12-24T06:45:03Z"
+  "updated_at": "2026-12-24T06:58:48Z"
 }
