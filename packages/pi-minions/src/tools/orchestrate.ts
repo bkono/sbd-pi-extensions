@@ -7,7 +7,7 @@ import type {
 import { bindTreeActivity } from "../activity.js";
 import { findAgent, unknownAgentMessage } from "../agents.js";
 import { getConfig, type ResolvedConfig } from "../config.js";
-import { contributedToolsFor } from "../contributions.js";
+import { contributedToolsFor, taskTools } from "../contributions.js";
 import type { PathOverlapLog } from "../coordination/index.js";
 import { logger } from "../logger.js";
 import {
@@ -240,6 +240,10 @@ function startRegisteredChild(
       !isTerminalStatus(current.status)
     );
   };
+  let running = true;
+  agentTools.push(
+    ...taskTools(deps.pi, ctx, task.parentRecall, () => running && ownsLiveAuthority()),
+  );
   const bound = bindTreeActivity(tree, id, lifecycleId, ownsLiveAuthority);
 
   return subsessionManager
@@ -287,6 +291,7 @@ function startRegisteredChild(
         if (ownsLiveAuthority()) tree.updateUsage(id, usage);
       },
       onComplete: (result) => {
+        running = false;
         if (!ownsLiveAuthority()) return;
         const status = result.status ?? (result.exitCode === 0 ? "completed" : "failed");
         tree.updateStatus(id, status, result.exitCode, result.error);
@@ -340,10 +345,12 @@ function startRegisteredChild(
           output: terminal.output || undefined,
         });
       } finally {
+        running = false;
         sessionTimeout.clear();
       }
     })
     .catch((err: unknown) => {
+      running = false;
       const error = err instanceof Error ? err.message : String(err);
       if (ownsLiveAuthority()) tree.updateStatus(id, "failed", 1, error);
       deps.onLifecycle?.({
@@ -488,6 +495,7 @@ export function orchestrate(deps: OrchestrateDeps) {
         taskType: spec.taskType,
         model: optionalString(spec.model),
         domain: spec.domain,
+        parentRecall: spec.parentRecall,
       };
 
       tree.add(id, name, task, {

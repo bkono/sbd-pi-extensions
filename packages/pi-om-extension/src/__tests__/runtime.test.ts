@@ -27,8 +27,8 @@ import {
   words,
 } from "./helpers.js";
 
-function omSection(om: SessionOM, host: Host): string | undefined {
-  const out = om.onSystem(systemMessages(), host);
+async function omSection(om: SessionOM, host: Host): string | undefined {
+  const out = await om.onSystem(systemMessages(), host);
   return (out?.[0] as { sections?: Record<string, string> } | undefined)?.sections?.[OM_SECTION];
 }
 
@@ -48,7 +48,8 @@ describe("SessionOM", () => {
     host = makeHost(session, registry);
     om = new SessionOM(session.getSessionId(), config());
     append(session, user("fix the auth bug"));
-    om.startRun(host);
+
+    om.onIdle();
   });
 
   it("never waits on the observer below blockAfter, even when it hangs (P1)", async () => {
@@ -69,14 +70,18 @@ describe("SessionOM", () => {
     await om.settled();
   });
 
-  it("buffers in the background and activates in the band with context edits (P3)", async () => {
+  it("buffers in the background and activates at wake with context edits (P3)", async () => {
     const resultIds: string[] = [];
     for (let step = 0; step < 6; step += 1) {
       const { resultEntryId } = await toolStep(om, session, host, 6_000);
       resultIds.push(resultEntryId);
       await om.settled();
     }
-    // chunks were committed at boundaries
+    expect(replayState(session.getBranch()).activated).toHaveLength(0);
+    om.onIdle();
+    host.model = fakeModel("anthropic", "model");
+    await request(om, session, host);
+    commit(session, om.onSettle({ contextEntries: host.projection() }, host));
     const types = session
       .getBranch()
       .filter((e) => e.type === "custom")
@@ -110,13 +115,15 @@ describe("SessionOM", () => {
       await toolStep(om, session, host, 6_000);
       await om.settled();
     }
-    const first = omSection(om, host);
+    om.onIdle();
+    host.model = fakeModel("anthropic", "model");
+    const first = await omSection(om, host);
     expect(first).toBeDefined();
     const activationsBefore = replayState(session.getBranch()).activated.length;
     // small steps below every threshold: no activation, no reflection
     for (let step = 0; step < 3; step += 1) {
       await toolStep(om, session, host, 200);
-      expect(omSection(om, host)).toBe(first);
+      expect(await omSection(om, host)).toBe(first);
     }
     expect(replayState(session.getBranch()).activated.length).toBe(activationsBefore);
   });
@@ -137,14 +144,11 @@ describe("SessionOM", () => {
     expect(om.snapshot(host).status.shouldObserve).toBe(false);
 
     append(session, user("back from my meeting"));
-    om.startRun(host);
+
+    om.onIdle();
     const before = contextMessages(session).length;
     const sent = await request(om, session, host);
-    // continuation reminder + fewer raw messages
-    expect((sent[0] as { content?: unknown }).content).toEqual(
-      expect.stringContaining("system-reminder"),
-    );
-    expect(sent.length - 1).toBeLessThan(before);
+    expect(sent.length).toBeLessThan(before);
     expect(om.events.some((e) => e.kind === "activate" && e.detail?.includes("ttl"))).toBe(true);
   });
 
@@ -157,7 +161,8 @@ describe("SessionOM", () => {
       await om.onTurnEnd({ contextEntries: session.buildSessionProjection().entries }, host),
     );
     append(session, user("one more thing"));
-    om.startRun(host);
+
+    om.onIdle();
     const before = contextMessages(session);
     const sent = await request(om, session, host);
     expect(sent.length).toBe(before.length);
@@ -176,14 +181,15 @@ describe("SessionOM", () => {
     const anthropicHost = makeHost(session, registry, {
       model: fakeModel("anthropic", "claude-opus-5-5"),
     });
-    om.startRun(anthropicHost);
+
+    om.onIdle();
     await request(om, session, anthropicHost);
     expect(
       om.events.some((e) => e.kind === "activate" && e.detail?.includes("provider_change")),
     ).toBe(true);
   });
 
-  it("blocks only at blockAfter, then observes synchronously and activates", async () => {
+  it("catches up above blockAfter without publishing", async () => {
     // one huge read jumps straight past 60k with nothing buffered yet
     const hang = deferred<string>();
     registry.respond = () => hang.promise;
@@ -206,7 +212,7 @@ describe("SessionOM", () => {
     );
     commit(session, drafts);
     expect(om.events.some((e) => e.kind === "block")).toBe(true);
-    expect(customTypes(drafts)).toContain(OM_ACTIVATION);
+    expect(customTypes(drafts)).not.toContain(OM_ACTIVATION);
     expect(om.snapshot(host).status.mustBlock).toBe(false);
     expect(assistantEntryId).toBeTruthy();
   });
@@ -221,7 +227,15 @@ describe("SessionOM", () => {
       await toolStep(om, session, host, 6_000);
       await om.settled();
     }
-    expect(om.events.some((e) => e.kind === "reflect-buffer")).toBe(true);
+    host.model = fakeModel("anthropic", "model");
+    om.onIdle();
+    await request(om, session, host);
+    await om.onTurnEnd({ contextEntries: host.projection() }, host);
+    await om.settled();
+    expect(replayState(session.getBranch()).generation).toBe(0);
+    om.onIdle();
+    await request(om, session, host);
+    expect(om.events.some((e) => e.kind === "reflect-sync")).toBe(true);
     expect(om.events.some((e) => e.kind === "reflect-activate")).toBe(true);
     const state = replayState(session.getBranch());
     expect(state.generation).toBeGreaterThan(0);
@@ -240,12 +254,15 @@ describe("SessionOM", () => {
       await toolStep(om, session, host, 6_000);
       await om.settled();
     }
-    const section = omSection(om, host);
+    om.onIdle();
+    host.model = fakeModel("anthropic", "model");
+    const section = await omSection(om, host);
     om.dispose();
     const restarted = new SessionOM(session.getSessionId(), config());
-    restarted.startRun(host);
-    await restarted.onContext(host);
-    expect(omSection(restarted, host)).toBe(section);
+
+    om.onIdle();
+
+    expect(await omSection(restarted, host)).toBe(section);
   });
 
   it("replaces Pi's summarizer on compaction, keeping from the first unobserved entry", async () => {
@@ -256,6 +273,7 @@ describe("SessionOM", () => {
     await request(om, session, host);
     const result = await om.onCompact(host);
     expect(result).toBeDefined();
+    session.appendCompaction(result!.summary, result!.firstKeptEntryId, 0, result!.details);
     om.onCompacted(host); // Pi's session_compact after the compaction entry lands
     const state = replayState(session.getBranch());
     expect(state.observedEntryIds.has(result!.firstKeptEntryId)).toBe(false);
@@ -271,7 +289,8 @@ describe("SessionOM", () => {
     const offRegistry = fakeRegistry([]);
     const offHost = makeHost(session, offRegistry);
     const off = new SessionOM(session.getSessionId(), config());
-    off.startRun(offHost);
+
+    om.onIdle();
     await request(off, session, offHost);
     expect(offRegistry.calls).toHaveLength(0);
     expect(offHost.statuses.at(-1)).toMatch(/paused · no observer model/);

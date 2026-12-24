@@ -88,6 +88,7 @@ export async function runMinionSession(
     parentModel?: Model<Api>;
     cwd: string;
     parentSystemPrompt?: string;
+    onComplete?: () => void;
     subsessionManager?: SubsessionManager;
     spawnedBy?: string;
     parentSessionPath?: string;
@@ -142,6 +143,7 @@ export async function runMinionSession(
       parentModel: opts.parentModel,
       parentSystemPrompt: opts.parentSystemPrompt,
       signal: opts.signal,
+      onComplete: opts.onComplete,
       customTools: opts.customTools,
       parentToolNames: opts.parentToolNames,
       // Spawn never unions orchestrated comm tools; only tools contributed for this agent.

@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { appendFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type {
@@ -8,8 +9,8 @@ import type {
   SessionEntry,
 } from "@earendil-works/pi-coding-agent";
 
-import { type ResolvedOMConfig, thresholdsFor } from "./config.js";
-import { buildOMSection, CONTINUATION_REMINDER, OM_SECTION } from "./context.js";
+import type { ResolvedOMConfig } from "./config.js";
+import { buildOMSection, OM_SECTION } from "./context.js";
 import {
   activatableChunks,
   type ContextUnit,
@@ -26,12 +27,15 @@ import {
 import { type ModelAccess, resolveModelCandidates } from "./models.js";
 import { observe } from "./observer.js";
 import { reflect } from "./reflector.js";
+import { type DiscoveredSkill, retainSkills } from "./skills.js";
 import {
   type ActivationTrigger,
   type ChunkData,
+  type CompactionDetails,
   hasActiveMemory,
   OM_ACTIVATION,
   OM_CHUNK,
+  OM_READY,
   OM_REFLECTION,
   type OMEntryDraft,
   type OMState,
@@ -43,15 +47,16 @@ import {
 import { MessageTokenCache } from "./tokens.js";
 import { temporalGapText } from "./transcript.js";
 import { resolveActivationTTL } from "./upstream/activation-ttl";
-import { wrapInObservationGroup } from "./upstream/observation-groups";
 
 /** What the runtime needs from Pi for one hook invocation. */
 export interface Host {
+  selected(): boolean;
+  skills?: readonly DiscoveredSkill[];
+  cwd?: string;
   registry: ModelAccess;
   model: Model<Api> | undefined;
   branch(): SessionEntry[];
   projection(): ProjectedSessionEntry[];
-  isIdle(): boolean;
   appendEntry(customType: string, data: unknown): void;
   setStatus(text: string | undefined): void;
   getSessionName?(): string | undefined;
@@ -83,18 +88,6 @@ export interface OMEvent {
   detail?: string;
 }
 
-/** A buffered reflection waiting for the threshold, with the state it was computed from. */
-interface BufferedReflection {
-  baseReflectionId?: string;
-  chunkIds: string[];
-  inputTokens: number;
-  observations: string;
-  observationTokens: number;
-  currentTask?: string;
-  suggestedResponse?: string;
-  model: string;
-}
-
 type BackoffKind = "buffer" | "block" | "reflect";
 
 /**
@@ -105,7 +98,7 @@ export const PREFIX_SIGNAL_CHANNEL = "context:prefix";
 
 const MAX_EVENTS = 200;
 const BLOCKING_BATCH_FACTOR = 2;
-const BLOCKING_CONCURRENCY = 4;
+
 const BACKOFF_START_MS = 60_000;
 const BACKOFF_MAX_MS = 15 * 60_000;
 
@@ -182,37 +175,22 @@ async function withTimeout<T>(promise: Promise<T> | undefined, ms: number): Prom
   if (timer) clearTimeout(timer);
 }
 
-/**
- * Observational memory for one Pi session. Mirrors Mastra's per-step pipeline:
- * background buffering on 6k intervals, non-blocking activation between the threshold and
- * blockAfter, cache-TTL and provider-change activation at run start, buffered reflection,
- * and a single blocking path at blockAfter.
- *
- * Model availability only gates new observer and reflector work. Memory that already
- * exists keeps being injected, because its raw messages are already omitted by context edits.
- */
+/** One branch-relative engine. Preparation can finish anywhere; publication
+ * requires a real outgoing request or a landed Pi checkpoint. */
 export class SessionOM {
-  private pending: OMEntryDraft[] = [];
-  private readonly pendingEdits = new Set<string>();
   private readonly tokens = new MessageTokenCache();
-  private bufferOp: Promise<void> | undefined;
-  private reflectionOp: Promise<void> | undefined;
-  private bufferedReflection: BufferedReflection | undefined;
-  private firstRequestOfRun = true;
-  /** Bumps on `/tree`; background results started in an older epoch are dropped. */
-  private epoch = 0;
-  private readonly abort = new AbortController();
+  private bufferOp?: Promise<void>;
+  private reflectionOp?: Promise<void>;
+  private wake = true;
+  private abort = new AbortController();
   private disposed = false;
-  private lastHost: Host | undefined;
-  private lastError: string | undefined;
-  private lastFailover: string | undefined;
-  /** Set by a landed compaction so the next boundary commits any stranded edits. */
-  private sweepDue = false;
-  private blocking: string | undefined;
-  private sectionCache: { key: string; section: string | undefined } | undefined;
-  /** What the last request's prefix was built from, for {@link prefixSignal}. */
-  private lastPrefixKey: string | undefined;
-  /** A compaction replaced the transcript: the next request's prefix is new. */
+  private lastHost?: Host;
+  private lastError?: string;
+  private lastFailover?: string;
+  private blocking?: string;
+  private retained?: { key: string; value: ReturnType<typeof retainSkills> };
+  private sectionCache?: { key: string; section: string | undefined };
+  private lastPrefixKey?: string;
   private prefixReset = false;
   private readonly backoff = new Map<BackoffKind, { until: number; ms: number }>();
   readonly events: OMEvent[] = [];
@@ -222,263 +200,419 @@ export class SessionOM {
     private readonly config: ResolvedOMConfig,
   ) {}
 
-  dispose(): void {
-    this.disposed = true;
+  private invalidate() {
     this.abort.abort();
+    this.abort = new AbortController();
+    this.bufferOp = undefined;
+    this.reflectionOp = undefined;
+    this.backoff.clear();
+    this.sectionCache = undefined;
+    this.retained = undefined;
   }
-
-  /** Background work, for tests and shutdown. */
-  async settled(): Promise<void> {
-    while (this.bufferOp || this.reflectionOp) {
+  dispose() {
+    this.disposed = true;
+    this.invalidate();
+  }
+  async settled() {
+    while (this.bufferOp || this.reflectionOp)
       await Promise.allSettled([this.bufferOp, this.reflectionOp]);
-    }
   }
 
-  // ---------------------------------------------------------------------------
-  // Lifecycle hooks
-  // ---------------------------------------------------------------------------
-
-  onModelSelect(host: Host): void {
+  onModelSelect(host: Host) {
     this.lastHost = host;
+    if (!this.enabled(host)) this.invalidate();
     this.refreshStatus();
   }
-
-  startRun(_host: Host): void {
-    this.firstRequestOfRun = true;
-  }
-
-  /** `/tree` moved the leaf: uncommitted work and buffered results belong to the old branch. */
-  onTreeChange(host: Host): void {
-    this.epoch += 1;
-    this.pending = [];
-    this.pendingEdits.clear();
-    this.sweepDue = false;
-    this.bufferedReflection = undefined;
-    this.sectionCache = undefined;
-    this.firstRequestOfRun = true;
+  onTreeChange(host: Host) {
+    this.invalidate();
+    this.lastHost = host;
     this.record("tree", host.now(), host);
     this.refreshStatus();
   }
-
-  /** `context`: run-start activation and reflection (Mastra step 0). Never edits messages. */
-  async onContext(host: Host): Promise<void> {
-    if (this.disposed) return;
-    this.lastHost = host;
-    if (!this.firstRequestOfRun) return;
-    this.firstRequestOfRun = false;
-    const startedAt = host.now();
-    await this.prepareRunStart(host.projection(), host, this.models(host));
-    this.record("context", startedAt, host, "run start");
+  onIdle() {
+    this.wake = true;
+  }
+  enabled(host: Host) {
+    return !this.disposed && !this.disabledReason(host);
+  }
+  canRead(host: Host) {
+    return !this.disposed && (this.enabled(host) || hasActiveMemory(this.state(host)));
+  }
+  grantLifetime(host: Host) {
+    const signal = this.abort.signal;
+    const leaf = host.branch().at(-1)?.id;
+    return () =>
+      !signal.aborted &&
+      this.enabled(host) &&
+      !!leaf &&
+      host.branch().some((entry) => entry.id === leaf);
   }
 
-  /**
-   * `context_with_system`: owns the full transcript, so request-local omission, the
-   * continuation reminder and the OM section never collapse Pi's mid-transcript system
-   * messages the way a `context` result does.
-   */
-  onSystem(messages: AgentMessage[], host: Host): AgentMessage[] | undefined {
-    if (this.disposed) return undefined;
-    this.lastHost = host;
-    const lead = messages[0] as
-      | { role?: string; sections?: Record<string, string | null> }
-      | undefined;
-    if (!lead || lead.role !== "system") return undefined;
-    const projection = host.projection();
-    const state = this.state(host);
-
-    // Omit observed entries whose context edits are not committed yet.
-    const idsByKey = new Map<string, string[]>();
-    for (const entry of projection) {
+  /** Build from the effective request, preserving earlier hooks and mid-stream system patches. */
+  private project(
+    messages: AgentMessage[],
+    host: Host,
+    state: OMState,
+    projection: ProjectedSessionEntry[],
+    proposed = false,
+  ) {
+    const branch = host.branch();
+    const ids = new Map<string, { id: string; message: AgentMessage }[]>();
+    for (const entry of projection)
       for (const message of entry.messages) {
         const key = messageKey(message);
-        const ids = idsByKey.get(key);
-        if (ids) ids.push(entry.sourceEntry.id);
-        else idsByKey.set(key, [entry.sourceEntry.id]);
+        const list = ids.get(key) ?? [];
+        list.push({ id: entry.sourceEntry.id, message });
+        ids.set(key, list);
       }
-    }
-    const gaps = temporalGaps(host.branch());
-    const keepRaw = protectedRequestId(projection);
-    // Only entries covered by activations not committed yet are omitted here. An entry
-    // observed by a committed activation but still projected is a deferred edit (the
-    // protected request of an earlier run): it stays raw until the next activation commits
-    // its edit, so a new run's first request never changes the cached prefix.
-    const committed = replayState(host.branch()).observedEntryIds;
-    // When this request already carries a model-visible change, omit everything the next
-    // boundary's sweep will edit, so the change lands on one request instead of two.
-    const sweeping = this.sweepPending();
-    let omitted = 0;
-    let markers = 0;
+    const gaps = temporalGaps(branch);
+    const visible = new Set<string>();
     const rest: AgentMessage[] = [];
+    let changed = false;
     for (const message of messages.slice(1)) {
-      if ((message as { role?: string }).role !== "system") {
-        const entryId = idsByKey.get(messageKey(message))?.shift();
-        if (
-          entryId &&
-          entryId !== keepRaw &&
-          state.observedEntryIds.has(entryId) &&
-          (sweeping || !committed.has(entryId))
-        ) {
-          omitted += 1;
+      // Pi clones the transcript, and a previous hook may have removed one
+      // of several messages stamped in the same millisecond.
+      const matches = ids.get(messageKey(message));
+      const id =
+        matches && matches.length > 1
+          ? matches.splice(
+              Math.max(
+                0,
+                matches.findIndex((m) => isDeepStrictEqual(m.message, message)),
+              ),
+              1,
+            )[0]?.id
+          : matches?.shift()?.id;
+      if (id && message.role !== "system") {
+        if (state.missingEdits.has(id)) {
+          changed = true;
           continue;
         }
-        const gap = entryId ? gaps.get(entryId) : undefined;
+        visible.add(id);
+        const gap = gaps.get(id);
         if (gap) {
-          markers += 1;
+          changed = true;
           rest.push({
             role: "user",
             content: `<system-reminder>${gap}</system-reminder>`,
-            timestamp: ((message as { timestamp?: number }).timestamp ?? 1) - 1,
-          } as AgentMessage);
+            timestamp: message.timestamp - 1,
+          });
         }
       }
       rest.push(message);
     }
-
-    const section = this.section(state, host);
-    const memory = hasActiveMemory(state);
-    this.updateStatus(host, projection, state);
-    if (
-      !memory &&
-      omitted === 0 &&
-      markers === 0 &&
-      section === undefined &&
-      lead.sections?.[OM_SECTION] === undefined
-    ) {
-      return undefined;
+    let section = this.section(state, host);
+    let retained = 0;
+    let missing: string[] = [];
+    const prefix: AgentMessage[] = [];
+    if (state.replacementId || proposed) {
+      // Freeze the evidence at the replacement boundary. New reads append normally.
+      const history = proposed
+        ? branch
+        : branch.slice(
+            0,
+            branch.findIndex((e) => e.id === state.replacementId),
+          );
+      const request = [...history]
+        .reverse()
+        .find((e) => e.type === "message" && e.message.role === "user");
+      if (
+        request?.type === "message" &&
+        !visible.has(request.id) &&
+        !state.independentEdits.has(request.id)
+      ) {
+        visible.add(request.id);
+        prefix.push(request.message);
+      }
+      const key = proposed
+        ? undefined
+        : [
+            state.replacementId,
+            new Date(host.now()).toDateString(),
+            ...history.filter((e) => visible.has(e.id)).map((e) => e.id),
+            "edited",
+            ...state.independentEdits,
+          ].join("|");
+      const skills =
+        key && this.retained?.key === key
+          ? this.retained.value
+          : retainSkills(
+              history.filter((e) => !state.independentEdits.has(e.id)),
+              visible,
+              host.skills ?? [],
+              host.cwd ?? ".",
+              this.tokens,
+            );
+      if (key) this.retained = { key, value: skills };
+      prefix.unshift(...skills.messages);
+      retained = skills.retained;
+      missing = skills.missing;
+      if (missing.length)
+        section = `${section ?? ""}\nReload missing skills before relying on them: ${missing.join(", ")}.`;
     }
-    const sections = { ...(lead.sections ?? {}) };
-    if (section === undefined) delete sections[OM_SECTION];
-    else sections[OM_SECTION] = section;
-    const reminder = memory
-      ? [{ role: "user", content: CONTINUATION_REMINDER, timestamp: 0 } as AgentMessage]
-      : [];
-    return [{ ...(messages[0] as object), sections } as AgentMessage, ...reminder, ...rest];
+    const lead = messages[0]!;
+    const head = section
+      ? {
+          ...lead,
+          sections: { ...(lead.role === "system" ? lead.sections : {}), [OM_SECTION]: section },
+        }
+      : lead;
+    if (prefix[0]?.role === "assistant")
+      prefix.unshift({
+        role: "user",
+        content: "<system-reminder>Earlier skill reads from this session follow.</system-reminder>",
+        timestamp: 0,
+      });
+    const output = changed || section || prefix.length ? [head, ...prefix, ...rest] : messages;
+    return { output, retained, missing, tokens: this.tokens.visible(output) };
   }
 
-  /** `turn_end`: buffer, activate in band, block only at blockAfter, reflect, commit. */
-  async onTurnEnd(
-    input: { contextEntries: ProjectedSessionEntry[] },
-    host: Host,
-  ): Promise<SessionBoundaryDraft[]> {
-    if (this.disposed) return [];
+  async onSystem(messages: AgentMessage[], host: Host): Promise<AgentMessage[] | undefined> {
+    if (this.disposed || messages[0]?.role !== "system") return;
     this.lastHost = host;
-    const startedAt = host.now();
-    const candidates = this.models(host);
-
+    const wake = this.wake;
+    this.wake = false;
+    const started = host.now();
     let state = this.state(host);
-    const units = this.units(input.contextEntries);
-    let status = computeStatus(units, state, thresholdsFor(this.config, host.model));
-
-    // Mastra: in the threshold→blockAfter band with a chunk ready, activate instead of buffering.
-    const activateBeforeBuffering = status.inBand && status.canActivate;
-    if (!activateBeforeBuffering) this.maybeStartBuffer(status, state, host, candidates);
-
-    if (status.shouldObserve && status.canActivate) {
-      this.activate(state, units, status.pendingTokens, "threshold", host);
-      state = this.state(host);
-      status = computeStatus(units, state, thresholdsFor(this.config, host.model));
+    const enabled = this.enabled(host);
+    if (!enabled && !hasActiveMemory(state)) {
+      this.refreshStatus();
+      return;
     }
-
-    if (status.mustBlock && !this.backedOff("block", host)) {
-      await this.blockingObserve(input.contextEntries, host, candidates, "block");
-      status = computeStatus(units, this.state(host), thresholdsFor(this.config, host.model));
-    }
-
-    await this.maybeReflect(host, candidates);
-    this.updateStatus(host, input.contextEntries, this.state(host));
-    this.record("turn_end", startedAt, host, `pending ${formatK(status.pendingTokens)}`);
-    return this.flushDrafts(input.contextEntries, host);
-  }
-
-  /** `agent_before_settle`: commit what is pending and keep buffering while idle. */
-  onSettle(input: { contextEntries: ProjectedSessionEntry[] }, host: Host): SessionBoundaryDraft[] {
-    if (this.disposed) return [];
-    this.lastHost = host;
-    const startedAt = host.now();
-    const state = this.state(host);
-    const status = computeStatus(
-      this.units(input.contextEntries),
-      state,
-      thresholdsFor(this.config, host.model),
-    );
-    this.maybeStartBuffer(status, state, host, this.models(host));
-    this.updateStatus(host, input.contextEntries, state);
-    this.record("settle", startedAt, host);
-    return this.flushDrafts(input.contextEntries, host);
-  }
-
-  /**
-   * `session_before_compact`: bring memory up to date and replace Pi's summarizer.
-   * Activations stay pending until `session_compact` confirms the compaction (or the next
-   * boundary commits them with their edits), so a cancelled compaction leaves no
-   * activation without edits.
-   */
-  async onCompact(
-    host: Host,
-    signal?: AbortSignal,
-  ): Promise<{ firstKeptEntryId: string; summary: string } | undefined> {
-    if (this.disposed) return undefined;
-    this.lastHost = host;
-    const startedAt = host.now();
+    const signal = this.abort.signal;
     const projection = host.projection();
-    await this.blockingObserve(projection, host, this.models(host), "compaction", signal);
-    if (signal?.aborted) return undefined;
-    this.appendPending(host, { includeActivations: false });
-    const state = this.state(host);
-    if (!hasActiveMemory(state)) return undefined;
     const units = this.units(projection);
-    const firstUnobserved = units.find(
-      (unit) => unit.observable && !state.observedEntryIds.has(unit.entryId),
+    const status = computeStatus(units, state, this.config);
+    let view = this.project(messages, host, state, projection);
+    const before = view.tokens;
+    const window = host.model?.contextWindow;
+    const budget =
+      window && window > 0
+        ? Math.min(200000, Math.floor(window - Math.min(window / 2, Math.max(16000, window / 5))))
+        : 200000;
+    const pressure = before >= budget;
+    const reason = wake ? this.runStartTrigger(status, host) : undefined;
+    const planned = () => {
+      const current = this.state(host);
+      return this.planPublication(current, units, projection, pressure ? "block" : reason, host);
+    };
+    if (enabled && (pressure || wake)) {
+      let plan = planned();
+      const preview = () => {
+        if (!plan) return;
+        const projected = replayState(host.branch(), [plan]);
+        view = this.project(messages, host, projected, projection, true);
+      };
+      if (pressure) preview();
+      if (pressure && view.tokens >= budget) {
+        await this.catchUp(host, "pressure", undefined, () => {
+          plan = planned();
+          preview();
+          return view.tokens < budget;
+        });
+        if (signal.aborted || !this.enabled(host))
+          return hasActiveMemory(state)
+            ? this.project(messages, host, state, projection).output
+            : undefined;
+        plan = planned();
+      }
+      if (plan) {
+        host.appendEntry(plan.customType, plan.data);
+        state = this.state(host);
+        if (plan.customType === OM_ACTIVATION)
+          this.record(
+            "activate",
+            started,
+            host,
+            `${plan.data.trigger} · ${plan.data.chunkIds.length} chunks`,
+          );
+        if (
+          plan.customType === OM_REFLECTION ||
+          (plan.customType === OM_ACTIVATION && plan.data.reflection)
+        )
+          this.record("reflect-activate", started, host);
+        view = this.project(messages, host, state, projection);
+      }
+    }
+    if (enabled && !pressure && status.mustBlock) await this.catchUp(host, "backlog");
+    this.updateStatus(host, projection, state);
+    this.record(
+      "context",
+      started,
+      host,
+      `${enabled ? "on" : "read-only"} wake=${wake} reason=${reason ?? (pressure ? "pressure" : "none")} pending=${status.pendingTokens} backlog=${status.unbufferedTokens} pressure=${pressure} input=${before}->${view.tokens} limit=${budget} headroom=${window ? `${window - before}->${window - view.tokens}` : "unknown"} skills=${view.retained} missing=${view.missing.join(",")}`,
     );
-    const keep = firstUnobserved ?? units.at(-1);
-    // The protected run request must survive compaction: carry it verbatim in the summary
-    // when the kept range starts after it.
-    const requestId = protectedRequestId(projection);
-    const requestIndex = units.findIndex((unit) => unit.entryId === requestId);
-    const request =
-      requestIndex >= 0 && keep && requestIndex < units.indexOf(keep)
-        ? units[requestIndex]!.messages.map((message) => {
-            const content = (message as { content?: unknown }).content;
-            return typeof content === "string"
-              ? content
-              : Array.isArray(content)
-                ? content
-                    .filter((b): b is { type: "text"; text: string } => b?.type === "text")
-                    .map((b) => b.text)
-                    .join("\n")
-                : "";
-          }).join("\n")
+    return view.output === messages ? undefined : view.output;
+  }
+
+  private planPublication(
+    state: OMState,
+    units: ContextUnit[],
+    entries: ProjectedSessionEntry[],
+    trigger: ActivationTrigger | undefined,
+    host: Host,
+  ): OMEntryDraft | undefined {
+    const ready = trigger ? activatableChunks(state, units) : [];
+    const count =
+      trigger === "block"
+        ? ready.length
+        : selectActivationCount(
+            ready,
+            computeStatus(units, state, this.config).pendingTokens,
+            this.config.retentionFloor,
+          );
+    const chunks = ready.slice(0, count);
+    const at = host.now();
+    const buffered = state.prepared;
+    const reflection: ReflectionData | undefined =
+      buffered &&
+      state.observationTokens + chunks.reduce((n, c) => n + c.observationTokens, 0) >=
+        this.config.reflectionTokens
+        ? {
+            v: 1,
+            id: newId(),
+            at,
+            model: buffered.model,
+            generation: state.generation + 1,
+            observations: buffered.observations,
+            observationTokens: buffered.observationTokens,
+            foldedChunkIds: [...(state.reflection?.foldedChunkIds ?? []), ...buffered.chunkIds],
+            wholeFoldGroup: buffered.wholeFoldGroup,
+          }
         : undefined;
-    if (!keep) return undefined;
-    this.record("compaction", startedAt, host);
+    if (!chunks.length && !reflection && trigger !== "compaction") return;
+    const covered = new Set([...state.observedEntryIds, ...chunks.flatMap((c) => c.entryIds)]);
+    const request = protectedRequestId(entries);
+    // Preserve an independently edited exchange as a unit, including parallel results.
+    const edited = new Set(state.independentEdits);
+    let exchange: ContextUnit[] = [];
+    for (const unit of units) {
+      if (unit.role === "assistant") exchange = [unit];
+      else if (unit.role === "toolResult") exchange.push(unit);
+      else continue;
+      if (exchange.some((u) => edited.has(u.entryId)))
+        for (const u of exchange) edited.add(u.entryId);
+    }
+    const omitIds =
+      trigger === "compaction"
+        ? []
+        : units
+            .filter(
+              (u) =>
+                u.observable &&
+                u.entryId !== request &&
+                covered.has(u.entryId) &&
+                !edited.has(u.entryId) &&
+                !state.missingEdits.has(u.entryId),
+            )
+            .map((u) => u.entryId);
+    if (!chunks.length && reflection && trigger !== "compaction")
+      return { customType: OM_REFLECTION, data: { ...reflection, omitIds } };
+    if (!trigger) return;
     return {
-      firstKeptEntryId: keep.entryId,
-      // Unique per compaction: Pi finds the new compaction entry by its summary text.
-      summary: `Earlier conversation in this session (before entry ${keep.entryId}) is preserved in observational memory, generation ${state.generation}, ${state.activated.length} activated chunks (the observational-memory system section). Raw messages remain available through om_recall.${request ? `\n\nThe user's current request, verbatim:\n<current-request>\n${request}\n</current-request>` : ""}`,
+      customType: OM_ACTIVATION,
+      data: {
+        v: 1,
+        at,
+        trigger,
+        chunkIds: chunks.map((c) => c.id),
+        messageTokens: chunks.reduce((n, c) => n + c.messageTokens, 0),
+        omitIds,
+        reflection,
+      },
     };
   }
 
-  /** `session_compact`: the compaction landed, so pending activations can be written now. */
-  onCompacted(host: Host): void {
-    if (this.disposed) return;
-    this.appendPending(host, { includeActivations: true });
-    this.sweepDue = true;
-    this.prefixReset = true;
+  private edits(entries: ProjectedSessionEntry[], host: Host): SessionBoundaryDraft[] {
+    if (!this.enabled(host)) return [];
+    const { missingEdits } = this.state(host);
+    return entries
+      .filter((e) => e.messages.length && missingEdits.has(e.sourceEntry.id))
+      .map((e) => ({ type: "context_edit", targetId: e.sourceEntry.id, replacement: null }));
+  }
+  async onTurnEnd(
+    input: { contextEntries: ProjectedSessionEntry[]; usage?: unknown },
+    host: Host,
+  ): Promise<SessionBoundaryDraft[]> {
+    if (!this.enabled(host)) return [];
+    this.lastHost = host;
+    const started = host.now();
+    const signal = this.abort.signal;
+    const status = computeStatus(this.units(input.contextEntries), this.state(host), this.config);
+    if (status.mustBlock) await this.catchUp(host, "backlog");
+    else this.startBuffer(host);
+    if (signal.aborted || !this.enabled(host)) return [];
+    await this.prepareReflection(host);
+    if (signal.aborted) return [];
+    this.refreshStatus();
+    this.record(
+      "turn_end",
+      started,
+      host,
+      `pending=${status.pendingTokens} backlog=${status.unbufferedTokens}${input.usage ? ` usage=${JSON.stringify(input.usage)}` : ""}`,
+    );
+    return this.edits(input.contextEntries, host);
   }
 
-  /**
-   * Once per provider request, after {@link onContext}: whether this request's cached prefix
-   * moves anyway. OM changes the prefix only with an activation or reflection, which changes
-   * the rendered section (the omissions and the continuation reminder move with it), and the
-   * cache is gone after a compaction or a model switch. Keyed on the rendered section, not
-   * on what it is built from, so a date change with no memory reports no move. Other context
-   * rewriters (hashline's stale masks) hold rewrites of already-sent items for these
-   * requests. Undefined while OM is off, so they do not wait on boundaries that never come;
-   * the key still tracks, so re-enabling does not report a stale move.
-   *
-   * `/tree` is not a reset: the shared ancestor prefix stays cached, and a section that
-   * differs across the branch point shows up in the key.
-   */
+  onSettle(input: { contextEntries: ProjectedSessionEntry[] }, host: Host): SessionBoundaryDraft[] {
+    if (!this.enabled(host)) return [];
+    this.lastHost = host;
+    this.startBuffer(host);
+    void this.prepareReflection(host);
+    this.refreshStatus();
+    return this.edits(input.contextEntries, host);
+  }
+
+  /** A proposal leaves only durable preparation. Its activation is replayed
+   * exclusively from the landed compaction, even if Pi never notifies us. */
+  async onCompact(host: Host, signal?: AbortSignal) {
+    if (!this.enabled(host) || signal?.aborted) return;
+    const epoch = this.abort.signal;
+    const started = host.now();
+    await this.catchUp(host, "compaction", signal);
+    if (epoch.aborted || signal?.aborted || !this.enabled(host)) return;
+    const projection = host.projection();
+    const units = this.units(projection);
+    const plan = this.planPublication(this.state(host), units, projection, "compaction", host);
+    if (plan?.customType !== OM_ACTIVATION) return;
+    const branch = host.branch();
+    const state = replayState(branch, [plan]);
+    if (!hasActiveMemory(state)) return;
+    const history = units.filter((u) => u.role !== "system" && u.role !== "compactionSummary");
+    // Pi's checkpoint cuts the raw prefix itself. Never issue additional edits
+    // against the kept tail, even when a large prepared chunk straddles it.
+    const prefix = this.withoutRetainedTail(history, this.config);
+    const stop = prefix.findIndex(
+      (u) => !state.observedEntryIds.has(u.entryId) || state.independentEdits.has(u.entryId),
+    );
+    const cut = selectSafePrefix(stop < 0 ? prefix : prefix.slice(0, stop)).length;
+    const keep = history[cut];
+    if (!cut || !keep || keep.role === "toolResult") return;
+    const prior = [...branch].reverse().find((e) => e.type === "compaction");
+    const details: CompactionDetails = {
+      observationalMemory: true,
+      activation: plan.data,
+    };
+    if (prior?.type === "compaction") {
+      const previous = prior.details as CompactionDetails | undefined;
+      details.nativeSummaryId = previous?.observationalMemory ? previous.nativeSummaryId : prior.id;
+    }
+    const native = branch.find((e) => e.id === details.nativeSummaryId);
+    if (details.nativeSummaryId && native?.type !== "compaction") return;
+    this.record("compaction", started, host);
+    return {
+      firstKeptEntryId: keep.entryId,
+      details,
+      summary: `Earlier conversation is preserved in observational memory. Use om_recall for sources. Checkpoint ${newId()}.${native?.type === "compaction" ? `\n\nPrior Pi summary:\n${native.summary}` : ""}`,
+    };
+  }
+
+  onCompacted(host: Host) {
+    this.prefixReset = true;
+    this.lastHost = host;
+    this.refreshStatus();
+  }
+  /** Report movement after the final outgoing request decision. */
   prefixSignal(host: Host): { moved: boolean } | undefined {
     if (this.disposed) return undefined;
     const model = host.model ? `${host.model.provider}/${host.model.id}` : "";
@@ -509,14 +643,10 @@ export class SessionOM {
     const state = this.state(host);
     return {
       state,
-      status: computeStatus(
-        this.units(host.projection()),
-        state,
-        thresholdsFor(this.config, host.model),
-      ),
+      status: computeStatus(this.units(host.projection()), state, this.config),
       bufferInFlight: Boolean(this.bufferOp),
       reflectionInFlight: Boolean(this.reflectionOp),
-      bufferedReflectionTokens: this.bufferedReflection?.observationTokens,
+      bufferedReflectionTokens: state.prepared?.observationTokens,
       models: this.models(host).map((model) => `${model.provider}/${model.id}`),
       disabledReason: this.disabledReason(host),
       lastError: this.lastError,
@@ -541,7 +671,9 @@ export class SessionOM {
   // ---------------------------------------------------------------------------
 
   private disabledReason(host: Host): string | undefined {
-    if (this.config.disabled) return "disabled by PI_OM_DISABLE";
+    if (!host.selected()) return "off for this session";
+    if (this.config.disabled || (host.env ?? process.env).PI_OM_DISABLE === "1")
+      return "disabled by PI_OM_DISABLE";
     if (resolveModelCandidates(host.registry, this.config.modelOverride).length === 0) {
       return "no observer model: sign in to Codex or Anthropic, or set PI_OM_MODEL=provider/model";
     }
@@ -550,12 +682,13 @@ export class SessionOM {
 
   /** Observer/reflector models; empty when OM may not start new model work. */
   private models(host: Host): Model<Api>[] {
-    if (this.config.disabled) return [];
+    if (!host.selected() || this.config.disabled || (host.env ?? process.env).PI_OM_DISABLE === "1")
+      return [];
     return resolveModelCandidates(host.registry, this.config.modelOverride);
   }
 
   private state(host: Host): OMState {
-    return replayState(host.branch(), this.pending);
+    return replayState(host.branch());
   }
 
   /**
@@ -585,13 +718,7 @@ export class SessionOM {
 
   /** Everything the OM section renders from; the section is byte-stable while it holds. */
   private sectionKey(state: OMState, now: Date): string {
-    return [
-      state.activated.join(","),
-      state.reflection?.id ?? "",
-      state.currentTask ?? "",
-      state.suggestedResponse ?? "",
-      now.toDateString(),
-    ].join("|");
+    return [state.activated.join(","), state.reflection?.id ?? "", now.toDateString()].join("|");
   }
 
   private section(state: OMState, host: Host): string | undefined {
@@ -612,29 +739,6 @@ export class SessionOM {
     const previous = this.backoff.get(kind);
     const ms = previous ? Math.min(previous.ms * 2, BACKOFF_MAX_MS) : BACKOFF_START_MS;
     this.backoff.set(kind, { until: host.now() + ms, ms });
-  }
-
-  private async prepareRunStart(
-    projection: ProjectedSessionEntry[],
-    host: Host,
-    candidates: Model<Api>[],
-  ): Promise<void> {
-    const state = this.state(host);
-    const units = this.units(projection);
-    const status = computeStatus(units, state, thresholdsFor(this.config, host.model));
-    const trigger = this.runStartTrigger(status, host);
-    if (trigger && status.canActivate) {
-      this.activate(state, units, status.pendingTokens, trigger, host);
-    }
-
-    await this.maybeReflect(host, candidates);
-
-    const after = computeStatus(units, this.state(host), thresholdsFor(this.config, host.model));
-    if (after.mustBlock && !this.backedOff("block", host)) {
-      await this.blockingObserve(projection, host, candidates, "block");
-    } else {
-      this.maybeStartBuffer(after, this.state(host), host, candidates);
-    }
   }
 
   /** Mastra `activate({ checkThreshold: true })`: provider change, cache TTL, or threshold. */
@@ -672,91 +776,6 @@ export class SessionOM {
     return undefined;
   }
 
-  private activate(
-    state: OMState,
-    units: readonly ContextUnit[],
-    pendingTokens: number,
-    trigger: ActivationTrigger,
-    host: Host,
-  ): number {
-    const ready = activatableChunks(state, units);
-    const count =
-      trigger === "block"
-        ? ready.length
-        : selectActivationCount(
-            ready,
-            pendingTokens,
-            thresholdsFor(this.config, host.model).retentionFloor,
-          );
-    const chunks = ready.slice(0, count);
-    if (chunks.length === 0) return 0;
-    const messageTokens = chunks.reduce((total, chunk) => total + chunk.messageTokens, 0);
-    this.pending.push({
-      customType: OM_ACTIVATION,
-      data: {
-        v: 1,
-        chunkIds: chunks.map((chunk) => chunk.id),
-        trigger,
-        at: host.now(),
-        messageTokens,
-      },
-    });
-    for (const chunk of chunks) {
-      for (const entryId of chunk.entryIds) this.pendingEdits.add(entryId);
-    }
-    this.record(
-      "activate",
-      host.now(),
-      host,
-      `${chunks.length} chunks · ${trigger} · −${formatK(messageTokens)} · threshold ${thresholdsFor(this.config, host.model).messageTokens}`,
-    );
-    return chunks.length;
-  }
-
-  private maybeStartBuffer(
-    status: OMStatus,
-    state: OMState,
-    host: Host,
-    candidates: Model<Api>[],
-  ): void {
-    if (candidates.length === 0 || this.bufferOp || this.backedOff("buffer", host)) return;
-    if (!shouldBuffer(status, thresholdsFor(this.config, host.model))) return;
-    const slice = selectSafePrefix(status.unbuffered);
-    if (slice.length === 0) return;
-    const startedAt = host.now();
-    const epoch = this.epoch;
-    const op = this.observeChunk(slice, state, host, candidates, { buffered: true })
-      .then((chunk) => {
-        if (this.disposed) return;
-        if (epoch !== this.epoch) {
-          this.record("dropped", startedAt, host, "chunk from another branch");
-          return;
-        }
-        this.pending.push({ customType: OM_CHUNK, data: chunk });
-        this.maybeApplyTitle(host, chunk);
-        this.lastError = undefined;
-        this.backoff.delete("buffer");
-        this.record(
-          "buffer",
-          startedAt,
-          host,
-          `${formatK(chunk.messageTokens)} → ${formatK(chunk.observationTokens)}`,
-        );
-        if (host.isIdle()) this.appendPending(host, { includeActivations: false });
-      })
-      .catch((error: unknown) => {
-        if (this.disposed) return;
-        this.bumpBackoff("buffer", host);
-        this.fail(host, error);
-      })
-      .finally(() => {
-        if (this.bufferOp === op) this.bufferOp = undefined;
-        this.refreshStatus();
-      });
-    this.bufferOp = op;
-    this.refreshStatus();
-  }
-
   private async observeChunk(
     units: readonly ContextUnit[],
     state: OMState,
@@ -769,14 +788,12 @@ export class SessionOM {
       host.registry,
       candidates,
       {
+        entryIds: units.flatMap((unit) => unit.messages.map(() => unit.entryId)),
         messages: units.flatMap((unit) => unit.messages),
         activeObservations: renderObserverContext(
           state,
-          options.buffered,
           liveBufferedChunks(state, this.units(host.projection())),
         ),
-        priorCurrentTask: state.latestTask ?? state.currentTask,
-        priorSuggestedResponse: state.latestSuggestion ?? state.suggestedResponse,
         priorThreadTitle: host.getSessionName?.(),
         buffered: options.buffered,
         previousMessage: this.predecessor(host, units[0]?.entryId),
@@ -801,8 +818,6 @@ export class SessionOM {
       range: `${entryIds[0]}:${entryIds.at(-1)}`,
       createdAt: host.now(),
       model: result.model,
-      currentTask: result.currentTask,
-      suggestedResponse: result.suggestedResponse,
       threadTitle: result.threadTitle,
     };
   }
@@ -825,74 +840,164 @@ export class SessionOM {
     host.setSessionName(title);
   }
 
-  /**
-   * The only blocking path (Mastra sync observation at blockAfter). Waits a bounded time for
-   * in-flight buffering, activates every ready chunk, then observes what is still unbuffered
-   * and already read, in parallel batches, and activates the results. A failure backs the
-   * path off instead of re-running the whole model chain every turn.
-   */
-  private async blockingObserve(
-    entries: readonly ProjectedSessionEntry[],
-    host: Host,
-    candidates: Model<Api>[],
-    trigger: "block" | "compaction",
-    signal?: AbortSignal,
-  ): Promise<void> {
-    const startedAt = host.now();
-    const epoch = this.epoch;
-    this.blocking = "waiting for buffered observation";
-    this.refreshStatus();
-    try {
-      await withTimeout(this.bufferOp, this.config.bufferWaitMs);
-      let state = this.state(host);
-      const units = this.units(entries);
-      let status = computeStatus(units, state, thresholdsFor(this.config, host.model));
-      this.activate(state, units, status.pendingTokens, trigger, host);
-      state = this.state(host);
-      status = computeStatus(units, state, thresholdsFor(this.config, host.model));
-      if (trigger === "block" && !status.mustBlock) return;
-      if (candidates.length === 0 || signal?.aborted) return;
-
-      let remaining = status.unbuffered.filter((unit) => unit.read);
-      if (trigger === "compaction")
-        remaining = this.withoutRetainedTail(remaining, thresholdsFor(this.config, host.model));
-      const safe = selectSafePrefix(remaining);
-      if (safe.length === 0) return;
-      this.blocking = `observing ${formatK(safe.reduce((total, unit) => total + unit.tokens, 0))}`;
+  private startBuffer(host: Host) {
+    if (this.bufferOp || this.backedOff("buffer", host) || this.backedOff("block", host)) return;
+    const signal = this.abort.signal;
+    const op = this.drain(host, "background", signal).finally(() => {
+      if (this.bufferOp === op) this.bufferOp = undefined;
       this.refreshStatus();
-      const batches = this.batches(safe, thresholdsFor(this.config, host.model));
-      const chunks: ChunkData[] = new Array(batches.length);
-      let next = 0;
-      const worker = async () => {
-        while (next < batches.length) {
-          const index = next++;
-          chunks[index] = await this.observeChunk(batches[index]!, state, host, candidates, {
-            buffered: false,
-            signal,
-          });
-        }
-      };
-      await Promise.all(
-        Array.from({ length: Math.min(BLOCKING_CONCURRENCY, batches.length) }, worker),
-      );
-      if (epoch !== this.epoch || this.disposed || signal?.aborted) return;
-      for (const chunk of chunks) this.pending.push({ customType: OM_CHUNK, data: chunk });
-      const titled = chunks.filter((chunk) => chunk.threadTitle).at(-1);
-      if (titled) this.maybeApplyTitle(host, titled);
-      state = this.state(host);
-      status = computeStatus(units, state, thresholdsFor(this.config, host.model));
-      this.activate(state, units, status.pendingTokens, trigger, host);
-      this.backoff.delete("block");
-      this.record("block", startedAt, host, `${batches.length} batches`);
-    } catch (error) {
-      if (!this.disposed && !signal?.aborted) {
-        this.bumpBackoff("block", host);
-        this.fail(host, error);
-      }
+    });
+    this.bufferOp = op;
+  }
+
+  private bufferBusy() {
+    return this.bufferOp !== undefined;
+  }
+  private async catchUp(
+    host: Host,
+    kind: "backlog" | "pressure" | "compaction",
+    cancel?: AbortSignal,
+    relieved?: () => boolean,
+  ) {
+    const signal = cancel ? AbortSignal.any([cancel, this.abort.signal]) : this.abort.signal;
+    if (this.backedOff("block", host) || signal.aborted) return;
+    const started = host.now();
+    if (this.bufferOp) {
+      await withTimeout(this.bufferOp, this.config.bufferWaitMs);
+      this.record("block", started, host, `wait for preparation · ${kind}`);
+      if (this.bufferBusy() || signal.aborted || relieved?.()) return;
+    }
+    if (!this.enabled(host)) return;
+    this.blocking = "observing";
+    const op = this.drain(host, kind, signal, relieved);
+    this.bufferOp = op;
+    try {
+      await op;
     } finally {
+      if (this.bufferOp === op) this.bufferOp = undefined;
       this.blocking = undefined;
       this.refreshStatus();
+      this.record("block", started, host, kind);
     }
+  }
+
+  /** One ordered writer. Each iteration must cover at least one more live
+   * entry. A late result can never extend a different branch or selection. */
+  private async drain(
+    host: Host,
+    kind: "background" | "pressure" | "backlog" | "compaction",
+    signal: AbortSignal,
+    relieved?: () => boolean,
+  ) {
+    const background = kind === "background";
+    const key = background ? "buffer" : "block";
+    try {
+      while (!signal.aborted && this.enabled(host)) {
+        const state = this.state(host);
+        const units = this.units(host.projection());
+        const status = computeStatus(units, state, this.config);
+        if (background && !shouldBuffer({ ...status, mustBlock: false }, this.config)) break;
+        let remaining = background ? status.unbuffered : status.unbuffered.filter((u) => u.read);
+        if (kind === "compaction") remaining = this.withoutRetainedTail(remaining, this.config);
+        const batch = this.nextBatch(selectSafePrefix(remaining));
+        if (!batch?.length) break;
+        const started = host.now();
+        const chunk = await this.observeChunk(batch, state, host, this.models(host), {
+          buffered: background,
+          signal,
+        });
+        if (signal.aborted || !this.enabled(host)) {
+          this.record("dropped", started, host, "stale preparation");
+          break;
+        }
+        const available = new Set(
+          computeStatus(
+            this.units(host.projection()),
+            this.state(host),
+            this.config,
+          ).unbuffered.map((u) => u.entryId),
+        );
+        if (!chunk.entryIds.every((id) => available.has(id))) break;
+        host.appendEntry(OM_CHUNK, chunk);
+        if (!this.state(host).chunks.has(chunk.id)) break;
+        this.maybeApplyTitle(host, chunk);
+        this.lastError = undefined;
+        this.backoff.delete(key);
+        this.record(
+          "buffer",
+          started,
+          host,
+          `${kind} ${formatK(chunk.messageTokens)} → ${formatK(chunk.observationTokens)}`,
+        );
+        if (relieved?.()) break;
+      }
+    } catch (error) {
+      if (!signal.aborted && this.enabled(host)) {
+        this.bumpBackoff(key, host);
+        this.fail(host, error);
+      }
+    }
+  }
+
+  private async prepareReflection(host: Host) {
+    if (!this.enabled(host) || this.backedOff("reflect", host)) return;
+    const state = this.state(host);
+    const decision = decideReflection({
+      observationTokens: state.observationTokens,
+      hasBufferedReflection: !!state.prepared,
+      reflectionInFlight: !!this.reflectionOp,
+      config: this.config,
+    });
+    if (decision.kind === "activate-buffer" || decision.kind === "none") return;
+    const sync = decision.kind === "sync";
+    if (this.reflectionOp) {
+      if (sync) await withTimeout(this.reflectionOp, this.config.bufferWaitMs);
+      return;
+    }
+    const signal = this.abort.signal;
+    const slice = selectReflectionSlice(state, sync ? Infinity : this.config.reflectionBufferAt);
+    const activeChunks = state.activeChunks.filter((c) => slice.chunkIds.includes(c.id));
+    const started = host.now();
+    const op = reflect(
+      host.registry,
+      this.models(host),
+      renderActiveObservations({ ...state, activeChunks }),
+      sync ? this.config.reflectionTokens : Math.round(slice.tokens * 0.75),
+      { buffered: !sync, signal, timeoutMs: this.config.modelCallTimeoutMs },
+    )
+      .then((result) => {
+        if (signal.aborted || !this.enabled(host)) return;
+        const now = this.state(host);
+        if (
+          now.reflection?.id !== state.reflection?.id ||
+          !slice.chunkIds.every((id) => now.activeChunks.some((c) => c.id === id))
+        )
+          return;
+        if (result.failures.length) this.recordFailover(host, result.failures, result.model);
+        host.appendEntry(OM_READY, {
+          v: 1,
+          baseReflectionId: state.reflection?.id,
+          chunkIds: slice.chunkIds,
+          inputTokens: slice.tokens,
+          model: result.model,
+          observations: result.observations,
+          observationTokens: result.observationTokens,
+          wholeFoldGroup: result.wholeFoldGroup,
+        });
+        this.backoff.delete("reflect");
+        this.record(sync ? "reflect-sync" : "reflect-buffer", started, host, "prepared");
+      })
+      .catch((error) => {
+        if (signal.aborted || !this.enabled(host)) return;
+        this.bumpBackoff("reflect", host);
+        this.fail(host, error);
+      })
+      .finally(() => {
+        if (this.reflectionOp === op) this.reflectionOp = undefined;
+        this.refreshStatus();
+      });
+    this.reflectionOp = op;
+    if (sync) await op;
   }
 
   /** Drops the newest units holding the retention floor, so compaction keeps a raw tail. */
@@ -909,250 +1014,20 @@ export class SessionOM {
     return units.slice(0, cut);
   }
 
-  /** Split at safe boundaries into batches near twice the buffer interval. */
-  private batches(units: readonly ContextUnit[], config: ResolvedOMConfig): ContextUnit[][] {
-    const limit = config.bufferTokens * BLOCKING_BATCH_FACTOR;
-    const batches: ContextUnit[][] = [];
-    let current: ContextUnit[] = [];
-    let tokens = 0;
-    for (const unit of units) {
-      current.push(unit);
-      tokens += unit.tokens;
-      if (tokens >= limit && selectSafePrefix(current).length === current.length) {
-        batches.push(current);
-        current = [];
-        tokens = 0;
-      }
+  /** Stop at the last complete exchange within the target, or take just
+   * the first oversized exchange. The renderer bounds the transcript. */
+  private nextBatch(units: ContextUnit[]): ContextUnit[] {
+    const limit = this.config.bufferTokens * BLOCKING_BATCH_FACTOR;
+    let total = 0;
+    for (let i = 0; i < units.length; i++) {
+      total += units[i]!.tokens;
+      if (total <= limit) continue;
+      const prefix = selectSafePrefix(units.slice(0, i));
+      if (prefix.length) return prefix;
+      while (i < units.length - 1 && units[i + 1]!.role === "toolResult") i++;
+      return selectSafePrefix(units.slice(0, i + 1));
     }
-    if (current.length > 0) batches.push(current);
-    return batches;
-  }
-
-  private async maybeReflect(host: Host, candidates: Model<Api>[]): Promise<void> {
-    if (candidates.length === 0) return;
-    let state = this.state(host);
-    if (this.bufferedReflection && !this.reflectionBasisValid(this.bufferedReflection, state)) {
-      this.bufferedReflection = undefined;
-    }
-    const decision = decideReflection({
-      observationTokens: state.observationTokens,
-      hasBufferedReflection: Boolean(this.bufferedReflection),
-      reflectionInFlight: Boolean(this.reflectionOp),
-      config: this.config,
-    });
-    switch (decision.kind) {
-      case "none":
-        return;
-      case "start-buffer":
-        if (!this.backedOff("reflect", host)) this.startReflectionBuffer(state, host, candidates);
-        return;
-      case "activate-buffer":
-        this.activateBufferedReflection(state, host);
-        return;
-      case "sync": {
-        if (this.backedOff("reflect", host)) return;
-        const startedAt = host.now();
-        const epoch = this.epoch;
-        this.blocking = "reflecting";
-        this.refreshStatus();
-        try {
-          await withTimeout(this.reflectionOp, this.config.bufferWaitMs);
-          state = this.state(host);
-          if (
-            this.bufferedReflection &&
-            this.reflectionBasisValid(this.bufferedReflection, state)
-          ) {
-            this.activateBufferedReflection(state, host);
-            return;
-          }
-          const result = await reflect(
-            host.registry,
-            candidates,
-            renderActiveObservations(state),
-            this.config.reflectionTokens,
-            {
-              signal: this.abort.signal,
-              timeoutMs: this.config.modelCallTimeoutMs,
-              priorCurrentTask: state.latestTask ?? state.currentTask,
-              priorSuggestedResponse: state.latestSuggestion ?? state.suggestedResponse,
-            },
-          );
-          if (epoch !== this.epoch || this.disposed) return;
-          if (result.failures.length > 0) this.recordFailover(host, result.failures, result.model);
-          else this.lastFailover = undefined;
-          this.pushReflection(state, host, {
-            baseReflectionId: state.reflection?.id,
-            chunkIds: state.activeChunks.map((chunk) => chunk.id),
-            inputTokens: state.observationTokens,
-            ...result,
-          });
-          this.backoff.delete("reflect");
-          this.record(
-            "reflect-sync",
-            startedAt,
-            host,
-            `${formatK(state.observationTokens)} → ${formatK(result.observationTokens)}`,
-          );
-        } catch (error) {
-          if (!this.disposed) {
-            this.bumpBackoff("reflect", host);
-            this.fail(host, error);
-          }
-        } finally {
-          this.blocking = undefined;
-          this.refreshStatus();
-        }
-        return;
-      }
-    }
-  }
-
-  /** A buffered reflection applies only to the generation and active chunks it read. */
-  private reflectionBasisValid(buffered: BufferedReflection, state: OMState): boolean {
-    if (buffered.baseReflectionId !== state.reflection?.id) return false;
-    const active = new Set(state.activeChunks.map((chunk) => chunk.id));
-    return buffered.chunkIds.every((id) => active.has(id));
-  }
-
-  private startReflectionBuffer(state: OMState, host: Host, candidates: Model<Api>[]): void {
-    const slice = selectReflectionSlice(state, this.config.reflectionBufferAt);
-    const sliceChunks = new Set(slice.chunkIds);
-    const parts: string[] = [];
-    if (state.reflection) parts.push(state.reflection.observations);
-    for (const chunk of state.activeChunks) {
-      if (sliceChunks.has(chunk.id)) {
-        parts.push(wrapInObservationGroup(chunk.observations, chunk.range, chunk.id));
-      }
-    }
-    const startedAt = host.now();
-    const epoch = this.epoch;
-    const op = reflect(
-      host.registry,
-      candidates,
-      parts.join("\n\n"),
-      Math.round(slice.tokens * 0.75),
-      {
-        buffered: true,
-
-        signal: this.abort.signal,
-        timeoutMs: this.config.modelCallTimeoutMs,
-      },
-    )
-      .then((result) => {
-        if (this.disposed || epoch !== this.epoch) return;
-        if (result.failures.length > 0) this.recordFailover(host, result.failures, result.model);
-        else this.lastFailover = undefined;
-        this.bufferedReflection = {
-          baseReflectionId: state.reflection?.id,
-          chunkIds: slice.chunkIds,
-          inputTokens: slice.tokens,
-          ...result,
-        };
-        this.backoff.delete("reflect");
-        this.record(
-          "reflect-buffer",
-          startedAt,
-          host,
-          `${formatK(slice.tokens)} → ${formatK(result.observationTokens)}`,
-        );
-      })
-      .catch((error: unknown) => {
-        if (this.disposed) return;
-        this.bumpBackoff("reflect", host);
-        this.fail(host, error);
-      })
-      .finally(() => {
-        if (this.reflectionOp === op) this.reflectionOp = undefined;
-        this.refreshStatus();
-      });
-    this.reflectionOp = op;
-    this.refreshStatus();
-  }
-
-  private activateBufferedReflection(state: OMState, host: Host): void {
-    const buffered = this.bufferedReflection;
-    if (!buffered) return;
-    this.bufferedReflection = undefined;
-    this.pushReflection(state, host, buffered);
-    this.record(
-      "reflect-activate",
-      host.now(),
-      host,
-      `${formatK(buffered.inputTokens)} → ${formatK(buffered.observationTokens)}`,
-    );
-  }
-
-  private pushReflection(state: OMState, host: Host, result: BufferedReflection): void {
-    const folded = new Set([...(state.reflection?.foldedChunkIds ?? []), ...result.chunkIds]);
-    const data: ReflectionData = {
-      v: 1,
-      id: newId(),
-      generation: state.generation + 1,
-      observations: result.observations,
-      observationTokens: result.observationTokens,
-      foldedChunkIds: [...folded],
-      at: host.now(),
-      model: result.model,
-      currentTask: result.currentTask,
-      suggestedResponse: result.suggestedResponse,
-    };
-    this.pending.push({ customType: OM_REFLECTION, data });
-  }
-
-  /**
-   * Boundary drafts: OM entries first, then context edits for entries Pi can still edit.
-   * Every edit target must be a projected, editable entry or Pi rejects the whole boundary.
-   */
-  private flushDrafts(
-    entries: readonly ProjectedSessionEntry[],
-    host: Host,
-  ): SessionBoundaryDraft[] {
-    const drafts: SessionBoundaryDraft[] = this.pending.map((draft) => ({
-      type: "custom" as const,
-      customType: draft.customType,
-      data: draft.data,
-    }));
-    // Edits only land with a change the model sees anyway (an activation or reflection),
-    // so the cached prefix moves only then. Every observed entry still in context gets its
-    // edit at that point, except the protected run request; that also commits edits
-    // deferred while an entry was protected.
-    const visibleChange = this.sweepPending();
-    this.sweepDue = false;
-    const state = this.state(host);
-    const keepRaw = protectedRequestId(entries);
-    for (const unit of visibleChange ? this.units(entries) : []) {
-      if (!unit.observable || unit.entryId === keepRaw) continue;
-      if (state.observedEntryIds.has(unit.entryId) || this.pendingEdits.has(unit.entryId)) {
-        drafts.push({ type: "context_edit", targetId: unit.entryId, replacement: null });
-      }
-    }
-    this.pending = [];
-    this.pendingEdits.clear();
-    return drafts;
-  }
-
-  /** Writes pending drafts outside a boundary. Activations need their edits, so they wait. */
-  private appendPending(host: Host, options: { includeActivations: boolean }): void {
-    if (this.disposed) return;
-    const keep: OMEntryDraft[] = [];
-    for (const draft of this.pending) {
-      if (draft.customType === OM_ACTIVATION && !options.includeActivations) keep.push(draft);
-      else host.appendEntry(draft.customType, draft.data);
-    }
-    this.pending = keep;
-  }
-
-  /**
-   * Whether the next boundary sweeps deferred edits: an activation or reflection is pending,
-   * or a compaction just moved the cached prefix anyway.
-   */
-  private sweepPending(): boolean {
-    return (
-      this.sweepDue ||
-      this.pending.some(
-        (draft) => draft.customType === OM_ACTIVATION || draft.customType === OM_REFLECTION,
-      )
-    );
+    return units;
   }
 
   /** The branch message right before `entryId`, for the observer's gap line. */
@@ -1211,11 +1086,11 @@ export class SessionOM {
     entries: readonly ProjectedSessionEntry[],
     state: OMState,
   ): void {
-    const status = computeStatus(
-      this.units(entries),
-      state,
-      thresholdsFor(this.config, host.model),
-    );
+    if (!host.selected() && !hasActiveMemory(state)) {
+      host.setStatus(undefined);
+      return;
+    }
+    const status = computeStatus(this.units(entries), state, this.config);
     const parts = [
       `OM ${formatK(status.pendingTokens)}/${formatK(status.threshold)}`,
       `mem ${formatK(state.observationTokens)}/${formatK(this.config.reflectionTokens)}`,

@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ModelRegistry } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { clearContributions, setContribution } from "../contributions.js";
 import { logger } from "../logger.js";
 import { SEND_MINION_MESSAGE_TOOL } from "../orchestration/comm.js";
 import { SubsessionManager } from "../subsessions/manager.js";
@@ -243,6 +244,7 @@ describe("SubsessionManager start/wait lifecycle", () => {
   const logs: Array<{ msg: string; data: unknown }> = [];
 
   afterEach(() => {
+    clearContributions();
     logs.length = 0;
     vi.restoreAllMocks();
   });
@@ -741,7 +743,11 @@ describe("SubsessionManager start/wait lifecycle", () => {
     expect(session.aborted).toBe(true);
   });
 
-  it("does not wait for parent-only send_minion_message during tool sync", async () => {
+  it("does not wait for send_minion_message or om_recall during tool sync", async () => {
+    setContribution({
+      source: "om",
+      excludedChildTools: ["om_recall"],
+    });
     const cwd = mkdtempSync(join(tmpdir(), "pi-minions-smm-"));
     const session = new FakeChildSession();
     const manager = createManager(session, cwd);
@@ -752,10 +758,17 @@ describe("SubsessionManager start/wait lifecycle", () => {
       ...startOptions("child-smm", cwd),
       toolSyncEnabled: true,
       toolSyncMaxWait: 5000,
-      parentToolNames: ["read", "bash", "spawn", "halt", "orchestrate", SEND_MINION_MESSAGE_TOOL],
+      parentToolNames: [
+        "read",
+        "bash",
+        "spawn",
+        "halt",
+        "orchestrate",
+        SEND_MINION_MESSAGE_TOOL,
+        "om_recall",
+      ],
     });
     const elapsed = Date.now() - started;
-
     expect(elapsed).toBeLessThan(1000);
     expect(session.getAllTools().some((tool) => tool.name === SEND_MINION_MESSAGE_TOOL)).toBe(
       false,

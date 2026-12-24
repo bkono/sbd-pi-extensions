@@ -1,27 +1,30 @@
 # @solvedbydev/pi-om-extension
 
-Observational memory for Pi, ported from Mastra Code's OM (`@mastra/memory@1.41.0`, Apache-2.0).
+Observational memory (OM) for long Pi parent sessions, based on `@mastra/memory@1.41.0` (Apache-2.0). Load the bundle entries `packages/pi-minions/index.ts` and `packages/pi-om-extension/index.ts` once each.
 
-Long sessions stay small and continuous. Background observer calls compress the conversation into dated observations. Finished observations swap into context without waiting on a model. The prompt cache only breaks when it would anyway.
+## Select a parent
 
-## Behavior
+New sessions start off. Run `/om:toggle` in the parent to enable preparation. The command confirms the change without a model turn. Run it again to pause. `/om` reports status and recent events. `/om observations` displays the active observations.
 
-| What | When |
-|---|---|
-| Background observation | every ~6k new message tokens (3k near the threshold), never on the critical path |
-| Activation (swap observations in, drop covered messages) | at 30k pending tokens, mid-run or at run start; keeps ~2k raw |
-| Cache-timed activation | at run start when idle time exceeds the model's prompt-cache lifetime, or the provider changed |
-| Blocking observation | only at 60k pending tokens (the backstop) |
-| Background reflection | from 20k observation tokens, swapped in at 40k, blocking only at 44k |
-| Compaction | OM replaces Pi's summarizer; the native one runs only if OM is off |
+The latest `om.selection` for this session ID applies across `/tree`, reload, resume and model switches. Ephemeral sessions keep their entries in memory. New sessions, forks and clones have their own IDs and start off. Memory and recall always follow the active branch.
 
-The table gives the base thresholds in o200k counter units. Known Opus 5.5 routes divide the four message thresholds by 1.40. Their activation threshold is 21,429, buffer interval is 4,286, retained tail is 1,429, and blocking backstop is 42,857. Provider usage uses different token units. Other models and observation budgets are unchanged. See [Opus 5.5 threshold calibration](docs/token-calibration.md) for measurements and limits.
+A fresh off session has ordinary Pi requests. After publication, pausing preserves the read-only projection and `om_recall` because Pi has omitted raw messages. `PI_OM_DISABLE=1` overrides selection. Without an available observer, existing memory remains readable. Only an enabled parent with an available observer can prepare more history, publish, rename the session, edit context or replace native compaction.
 
-The model sees memory as the `observational-memory` section of the system prompt. It can page raw history behind any observation group with the `om_recall` tool, instead of re-reading files.
+## Publication and recovery
 
-## State
+- At turn boundaries OM prepares ordered observations every 6k new tokens, ramping to 3k. One background worker can continue through idle. At 60k unprepared tokens, Pi can wait for catch-up on already-read history. Prepared history still counts toward pending tokens. Catch-up alone does not publish.
+- The first provider request after `agent_settled` or resume can publish prepared history when the provider changes, the prompt cache expires or pending history reaches 100k, in that order. A Minion return while idle qualifies. Retries and in-run packets leave the prefix alone. OM aims to retain about 2k raw tokens. Reflection prepares from 20k observation tokens, becomes eligible at 40k and may block for preparation at 44k.
+- Every outgoing request checks visible input including effective prompt sections, tools, memory, images and retained instructions. Pressure can publish immediately and catch up on additional read history. The trigger is 200k or the model window minus a reserve, whichever is smaller. The reserve is 20% of the window, at least 16k and at most half the window. Unknown windows use 200k. These are local o200k estimates on every model. Pinned requests and unread results may still require Pi's native fallback.
+- The latest user request stays verbatim. At each replacement OM derives the latest successful complete read of each discovered skill and each expanded `/skill:name` from branch history. Visible loads also count toward the 24k budget. Tool reads keep their call/result roles. Slash loads keep the original user skill block. Reload a named missing skill to refresh its text and priority.
+- `om.chunk` and `om.reflection.ready` are preparation. An `om.activation` or `om.reflection` records exactly which raw entries to omit before Pi writes the individual `context_edit` entries. A compaction carries its activation in the landed checkpoint details and preserves earlier native summary evidence. Recovery replays that branch on the first request. Missing edits take effect in projection immediately and persist at an enabled boundary. A cancelled compaction publishes nothing.
 
-Nothing is written outside the session. OM state is `om.chunk`, `om.activation` and `om.reflection` custom entries on the active branch. Activations commit `context_edit` entries that omit the covered messages from model context. Raw history stays intact for `/tree`, export and recall. `/tree` and fork carry a consistent memory state.
+## Find original evidence
+
+`om_recall` searches the active branch through omissions and compaction. Use `{"query":"exact wording"}` for up to five newest literal, case-insensitive passages. Original evidence takes priority over earlier lookups. `{"range":"first:last"}` reads an inclusive chronological range. To page one rendered part, use `{"range":"entryId","part":0,"offset":4000}`. Follow the previous or next character offset shown in the response. Part indexes start at zero.
+
+Recall returns up to 20k tokens, including up to 8k per tool result and 4,000 reasoning characters (first 2,000 searchable). Generic tool arguments are clipped. Minions briefs have separate previews up to 6,000 characters and support paging beyond that preview. Observers receive up to 12k transcript tokens, 5k per result and 1k prior observation tokens.
+
+Minions run without OM. With permission to share the underlying evidence, use `parentRecall` on a single task as described in the [Minions guide](../pi-minions/README.md#scoped-parent-evidence). A group can include several raw entries. A reflected group with uncertain membership cannot be granted.
 
 ## Models
 
@@ -48,9 +51,7 @@ A failed call falls through to the next model. With none available, OM turns its
 
 ## Visibility
 
-- **Footer.** Shows `OM 12.3k/30k · mem 8.1k/40k`, plus `observing…`, `reflecting…` or `⏳ …` while something blocks. The denominator follows the current model's effective threshold, such as `21.4k` for Opus 5.5.
-- **Transcript.** Activation shows `✓ Activated 3 observations: -26.9k msg tokens, +1.4k obs tokens` for three chunks; reflection shows `◆ reflection`. Expand either entry to see the observations.
-- **`/om`.** Status, models, cache TTL, and recent events with durations. `/om observations` prints active memory.
+The footer shows pending history, active observation size, work in progress and failures. Expand ordinary activation and reflection entries to inspect the text. `/om` and `PI_OM_TRACE` show mode, trigger, pending and unbuffered counts, estimated visible input before and after, skill retention and waits. Usage comes from assistant messages when supplied. Treat traces as sensitive session diagnostics.
 
 ## Upstream sync
 
@@ -60,4 +61,4 @@ A failed call falls through to the next model. With none available, OM turns its
 node scripts/upstream-diff.mjs <mastra>/packages/memory/src/processors/observational-memory
 ```
 
-Design and decisions: [docs/mastra-om-v2-port.md](docs/mastra-om-v2-port.md).
+Historical port notes: [docs/mastra-om-v2-port.md](docs/mastra-om-v2-port.md).

@@ -178,6 +178,14 @@ export interface AgentNode {
   lastPeerError?: string;
 }
 
+export const ParentRecallSchema = Type.Optional(
+  Type.Array(Type.String({ minLength: 1 }), {
+    minItems: 1,
+    description:
+      "Explicitly grant this child read-only parent_recall for these visible observation group IDs only. Omit to share nothing.",
+  }),
+);
+
 export const OrchestratedTaskDescriptorSchema = Type.Object({
   task: Type.String({
     description: "Complete child prompt. The caller supplies this; it is not wrapped.",
@@ -194,6 +202,7 @@ export const OrchestratedTaskDescriptorSchema = Type.Object({
   taskType: Type.Optional(TaskTypeSchema),
   model: Type.Optional(Type.String({ description: "Override the child's model" })),
   domain: Type.Optional(OrchestrationDomainSchema),
+  parentRecall: ParentRecallSchema,
 });
 export type OrchestratedTaskDescriptor = Static<typeof OrchestratedTaskDescriptorSchema>;
 

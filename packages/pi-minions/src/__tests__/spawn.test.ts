@@ -45,7 +45,7 @@ function createDeferred<T>() {
 describe("SpawnToolParams schema", () => {
   it("keeps agent and does not require description, taskType, or groupId", () => {
     const keys = Object.keys(SpawnToolParams.properties);
-    expect(keys).toEqual(["task", "agent", "model", "tasks"]);
+    expect(keys).toEqual(["task", "agent", "model", "parentRecall", "tasks"]);
     expect(keys).toContain("agent");
     expect(keys).not.toContain("description");
     expect(keys).not.toContain("taskType");

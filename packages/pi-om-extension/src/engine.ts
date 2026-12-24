@@ -80,9 +80,7 @@ export interface OMStatus {
   threshold: number;
   blockAfter: number;
   shouldObserve: boolean;
-  /** threshold <= pending < blockAfter: activate if a chunk is ready, never block. */
-  inBand: boolean;
-  /** pending >= blockAfter: the only state that may block. */
+  /** Catch up on unprepared history. This is never permission to publish. */
   mustBlock: boolean;
   canActivate: boolean;
   observationTokens: number;
@@ -110,8 +108,7 @@ export function computeStatus(
     threshold,
     blockAfter,
     shouldObserve: pendingTokens >= threshold,
-    inBand: pendingTokens >= threshold && pendingTokens < blockAfter,
-    mustBlock: pendingTokens >= blockAfter,
+    mustBlock: unbufferedTokens >= blockAfter,
     canActivate: activatableChunks(state, units).length > 0,
     observationTokens: state.observationTokens,
   };
@@ -129,12 +126,10 @@ function sum(units: readonly ContextUnit[]): number {
 export function shouldBuffer(status: OMStatus, config: ResolvedOMConfig): boolean {
   if (status.mustBlock) return false;
   if (status.unbuffered.length === 0) return false;
-  const rampPoint = config.messageTokens - config.bufferTokens * 1.1;
+  const rampPoint = 30_000 - config.bufferTokens * 1.1;
   const interval =
     status.pendingTokens >= rampPoint ? config.bufferTokens / 2 : config.bufferTokens;
-  if (status.unbufferedTokens >= interval) return true;
-  // In the band with nothing ready, buffer whatever exists so activation has something.
-  return status.inBand && !status.canActivate;
+  return status.unbufferedTokens >= interval;
 }
 
 /**

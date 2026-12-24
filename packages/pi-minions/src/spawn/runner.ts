@@ -7,7 +7,7 @@ import {
   sanitizeActivityText,
 } from "../activity.js";
 import { requireAgent } from "../agents.js";
-import { contributedToolsFor } from "../contributions.js";
+import { contributedToolsFor, taskTools } from "../contributions.js";
 import { logger } from "../logger.js";
 import { defaultMinionTemplate } from "../minions.js";
 import { modelPolicyFor } from "../model-context.js";
@@ -15,7 +15,7 @@ import { type ModesConfig, selectModel } from "../model-policy.js";
 import { runMinionSession } from "../spawn.js";
 import type { SubsessionManager } from "../subsessions/manager.js";
 import type { BatchMinionItem } from "../tools/spawn.js";
-import type { AgentTree } from "../tree.js";
+import { type AgentTree, isTerminalStatus } from "../tree.js";
 import type { AgentConfig, SpawnResult } from "../types.js";
 import type { BatchCoordinator } from "./batch.js";
 
@@ -69,7 +69,8 @@ function resolveModelReference(
 }
 
 export async function runSingleMinion(opts: {
-  spec: { task: string; agent?: string; model?: string };
+  pi?: object;
+  spec: { task: string; agent?: string; model?: string; parentRecall?: string[] };
   m: BatchMinionItem;
   isSingleMinion: boolean;
   toolCallId: string;
@@ -120,6 +121,22 @@ export async function runSingleMinion(opts: {
       m.model = formatModelReference(selectedModel);
     }
     const agentTools = spec.agent ? contributedToolsFor(config.name) : [];
+    const node = tree.get(m.id);
+    let running = true;
+    if (opts.pi)
+      agentTools.push(
+        ...taskTools(
+          opts.pi,
+          ctx,
+          spec.parentRecall,
+          () =>
+            running &&
+            !controller.signal.aborted &&
+            !!node &&
+            tree.get(m.id) === node &&
+            !isTerminalStatus(node.status),
+        ),
+      );
 
     const bound = bindTreeActivity(tree, m.id);
     let narrativeTail = "";
@@ -135,6 +152,9 @@ export async function runSingleMinion(opts: {
         id: m.id,
         name: m.name,
         signal: controller.signal,
+        onComplete: () => {
+          running = false;
+        },
         modelRegistry: ctx.modelRegistry,
         parentModel: selectedModel,
         cwd: ctx.cwd,
@@ -172,6 +192,7 @@ export async function runSingleMinion(opts: {
         },
       });
     } finally {
+      running = false;
       unsubActivity();
     }
 

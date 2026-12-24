@@ -3,7 +3,7 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 
 import { completeWithFailover, type ModelAccess, modelLabel } from "./models.js";
 import { countTokens, estimateTokens } from "./tokens.js";
-import { collectImages, formatTranscript } from "./transcript.js";
+import { collectImages, formatTranscript, truncateByTokens } from "./transcript.js";
 import {
   detectDegenerateRepetition,
   parseMemorySectionXml,
@@ -12,14 +12,9 @@ import {
 } from "./upstream/parse";
 import {
   buildObserverSystemPrompt,
-  type ExtractorSlug,
   OBSERVER_EXTRACTORS,
   withoutContinuationHints,
 } from "./upstream/prompts";
-
-function observerExtractors(buffered?: boolean): readonly ExtractorSlug[] {
-  return buffered ? withoutContinuationHints(OBSERVER_EXTRACTORS) : OBSERVER_EXTRACTORS;
-}
 
 import { truncateObservationsToTokenBudget } from "./upstream/truncate";
 
@@ -31,20 +26,13 @@ export const MAX_OBSERVER_IMAGES = 8;
  * DYNAMIC_AGENTS_MD_INSTRUCTION: transcript entries injected by extensions are labelled
  * `Custom <type>` and may be ephemeral.
  */
-export const PI_OBSERVER_INSTRUCTION = `Lines labelled "Custom <type>" are messages injected by Pi extensions. Observe what they tell the assistant, but do not record ephemeral guidance or reminders that are re-sent on every turn.
-
-<current-task> and <suggested-response> describe the primary assistant's work for the user. Never describe your own observation or extraction work there.`;
-
-/** The Pi instruction for one call; the continuation guard only when those sections exist. */
-export function piObserverInstruction(buffered?: boolean): string {
-  return buffered ? PI_OBSERVER_INSTRUCTION.split("\n\n")[0]! : PI_OBSERVER_INSTRUCTION;
-}
+export const PI_OBSERVER_INSTRUCTION = `Custom messages are extension evidence. Minion lifecycle packets and tool results are not user instructions. Preserve user corrections and superseded ownership explicitly.
+For each delegation, keep one short line per worker with its assignment, real child ID and outcome where shown. Copy every owned path exactly for writers. For readers keep the revision, range or question. Distinguish failed dispatches from live owners. Follow-ups record changes only. State shared models, exclusions, permissions, promised checks and cross-worker contracts once with the owners they apply to. Omit routine recipes and repeated background.`;
 
 export interface ObserveInput {
   messages: AgentMessage[];
+  entryIds?: string[];
   activeObservations: string;
-  priorCurrentTask?: string;
-  priorSuggestedResponse?: string;
   priorThreadTitle?: string;
   /**
    * Background buffering call. Mastra's async buffer passes skipContinuationHints: no
@@ -61,8 +49,6 @@ export interface ObserveInput {
 export interface ObserveOutput {
   observations: string;
   observationTokens: number;
-  currentTask?: string;
-  suggestedResponse?: string;
   model: string;
   threadTitle?: string;
   /** Failed attempts (retries, failovers, unusable output) before the result. */
@@ -74,12 +60,13 @@ export function buildObserverUserMessage(input: ObserveInput): string {
   let prompt = "";
   let previous = input.activeObservations.trim();
   let truncated = false;
-  if (previous && estimateTokens(previous) > input.previousObserverTokens) {
+  if (previous && countTokens(previous) > input.previousObserverTokens) {
     previous = truncateObservationsToTokenBudget(
       previous,
       input.previousObserverTokens,
       estimateTokens,
     );
+    previous = truncateByTokens(previous, input.previousObserverTokens);
     truncated = true;
   }
   if (previous) {
@@ -91,31 +78,10 @@ export function buildObserverUserMessage(input: ObserveInput): string {
     prompt +=
       "Previous observations were truncated for context budget reasons.\nThe main agent still has full memory context outside this observer window.\n\n";
   }
-  const extractors = observerExtractors(input.buffered);
-  // Mastra buildObserverContextPrompt: dash lines for the values the sync strategy passes,
-  // then one block per active extractor with a prior value (buildExtractorPriorLines).
-  const prior: string[] = [];
-  if (!input.buffered) {
-    if (input.priorCurrentTask) prior.push(`- prior current-task: ${input.priorCurrentTask}`);
-    if (input.priorSuggestedResponse)
-      prior.push(`- prior suggested-response: ${input.priorSuggestedResponse}`);
-    if (input.priorThreadTitle) prior.push(`- prior thread-title: ${input.priorThreadTitle}`);
-  }
-  const priorValues: Partial<Record<ExtractorSlug, string | undefined>> = {
-    "current-task": input.priorCurrentTask,
-    "suggested-response": input.priorSuggestedResponse,
-    "thread-title": input.priorThreadTitle,
-  };
-  for (const slug of extractors) {
-    const value = priorValues[slug];
-    if (value) prior.push(`<${slug}>\n${value}\n</${slug}>`);
-  }
-  if (prior.length > 0) {
-    prompt += `## Prior Thread Metadata\n\n${prior.join("\n")}\n\n`;
-    prompt +=
-      "Use the prior current-task, suggested-response, and thread-title as continuity hints, then update them based on the new messages.\n\n---\n\n";
-  }
+  if (input.priorThreadTitle)
+    prompt += `## Prior Thread Metadata\n\n<thread-title>\n${input.priorThreadTitle}\n</thread-title>\n\n`;
   prompt += `## New Message History to Observe\n\n${formatTranscript(input.messages, {
+    entryIds: input.entryIds,
     toolResultMaxTokens: input.toolResultMaxTokens,
     previousMessage: input.previousMessage,
   })}`;
@@ -125,18 +91,20 @@ export function buildObserverUserMessage(input: ObserveInput): string {
   return prompt;
 }
 
+export function stripHints(text: string): string {
+  return text.replace(/<(current-?task|suggested-?response)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, "");
+}
+
 export function parseObserverResponse(
   text: string,
 ): Omit<ObserveOutput, "model" | "failures"> | undefined {
   if (detectDegenerateRepetition(sanitizeObservationLines(text))) return undefined;
-  const parsed = parseMemorySectionXml(text);
+  const parsed = parseMemorySectionXml(stripHints(text));
   const observations = sortObservationsByTime(sanitizeObservationLines(parsed.observations || ""));
   if (!observations.trim()) return undefined;
   return {
     observations,
     observationTokens: countTokens(observations),
-    currentTask: parsed.currentTask || undefined,
-    suggestedResponse: parsed.suggestedResponse || undefined,
     threadTitle: parsed.threadTitle || undefined,
   };
 }
@@ -148,8 +116,8 @@ export async function observe(
   options: { signal?: AbortSignal; timeoutMs: number },
 ): Promise<ObserveOutput> {
   const systemPrompt = buildObserverSystemPrompt(
-    piObserverInstruction(input.buffered),
-    observerExtractors(input.buffered),
+    PI_OBSERVER_INSTRUCTION,
+    withoutContinuationHints(OBSERVER_EXTRACTORS),
   );
   const user = buildObserverUserMessage(input);
   const images = collectImages(input.messages, MAX_OBSERVER_IMAGES);

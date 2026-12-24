@@ -14,7 +14,7 @@ import {
   replayActivity,
   sessionRecordsToActivityEvents,
 } from "../activity.js";
-import { contributedParentOnlyTools } from "../contributions.js";
+import { contributedParentOnlyTools, excludedChildTool } from "../contributions.js";
 import { logger } from "../logger.js";
 import { PARENT_ONLY_MINION_TOOLS } from "../orchestration/comm.js";
 import type { ActivitySnapshot } from "../types.js";
@@ -126,7 +126,7 @@ export function computeChildActiveTools(input: ChildToolAllowlistInput): string[
     names.add(tool);
   }
   for (const name of [...names]) {
-    if (isDeniedChildBeadworkTool(name)) names.delete(name);
+    if (isDeniedChildBeadworkTool(name) || excludedChildTool(name)) names.delete(name);
   }
   return [...names];
 }
@@ -985,7 +985,9 @@ export class SubsessionManager {
   ): Promise<void> {
     if (!parentToolNames) return;
 
-    const expected = parentToolNames.filter((name) => !SubsessionManager.BUILTIN_TOOLS.has(name));
+    const expected = parentToolNames.filter(
+      (name) => !SubsessionManager.BUILTIN_TOOLS.has(name) && !excludedChildTool(name),
+    );
     if (expected.length === 0) return;
 
     const POLL_INTERVAL = 200;
