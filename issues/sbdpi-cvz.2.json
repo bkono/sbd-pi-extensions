@@ -4,6 +4,7 @@
   "blocks": [
     "sbdpi-cvz.3"
   ],
+  "closed_at": "2026-12-24T07:07:47Z",
   "created": "2026-12-24T06:45:03Z",
   "description": "Read plan revision 1 via `git show 5329a955f204:attachments/sbdpi-cvz/plan.md`, §A and F exclusions. Own only the companion sbd-workflow repo, scripts/install/install.mjs, its installer tests and install docs. Start at workflow main in a development checkout. The existing Pi package-root paths are the fixed interface. Do not duplicate session policy in the installer. Use temporary homes and explicit destinations only.\n\n## Predicate\nFresh, repeat and previous-command update installs select the bundle's Minions and OM entries exactly once without enabling any session or losing unrelated settings. An explicit or remembered standalone Minions source fails before changing settings and explains how to use the bundle.\n\n## Evidence\nRun pnpm vitest run scripts/install/portable.test.ts and the repo gates pnpm lint, pnpm test, pnpm typecheck. Exercise the prior installed command and reinstall in disposable HOME/XDG/Pi roots. Inspect settings and managed state after each success and compare before/after the rejected inputs. Record the workflow commit and results. Actual command discovery and isolation in running Pi are checked once in the join.",
   "id": "sbdpi-cvz.2",
@@ -16,7 +17,7 @@
     }
   ],
   "priority": 1,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Install OM beside Minions without selecting a parent",
   "type": "task",
   "updated_at": "2026-12-24T07:07:47Z"
