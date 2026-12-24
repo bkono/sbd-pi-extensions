@@ -12,9 +12,15 @@
   "id": "sbdpi-h8w.12",
   "labels": [],
   "parent": "sbdpi-h8w",
+  "comments": [
+    {
+      "text": "Required regression: omit tool result, activate re-observed call, then restore the result via non-null context_edit. Reviewer saw result without call next request. Use raw branch exchange identities for repair and respect independent edits, not projected units alone.",
+      "timestamp": "2026-12-24T00:42:34Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "Recover interrupted publication and preserve corrections across both compactions",
   "type": "task",
-  "updated_at": "2026-12-23T22:47:29Z"
+  "updated_at": "2026-12-24T00:42:34Z"
 }
