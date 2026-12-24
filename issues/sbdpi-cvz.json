@@ -10,11 +10,15 @@
     {
       "text": "Bryan authorized implementation. OpenCode owns integration, .1 Pi and .2 companion installer on separate feat/pi-om-continuity branches in /tmp/opencode/cvz.iU4L2Y/{pi,workflow}. Preserve one joined acceptance; no live runs.",
       "timestamp": "2026-12-24T06:58:49Z"
+    },
+    {
+      "text": "Bryan authorized execution. Delivered as one pair in Pi #27 and workflow #21. Attached acceptance.md (independent PASS, revisions, review dispositions and rerun steps), gates.txt, checks.json. Real-session assessment remains subsequent work, not a claim of simulated reliability.",
+      "timestamp": "2026-12-24T07:53:34Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Keep a selected Pi parent on assignment across memory replacements",
   "type": "epic",
-  "updated_at": "2026-12-24T06:58:49Z"
+  "updated_at": "2026-12-24T07:53:34Z"
 }
