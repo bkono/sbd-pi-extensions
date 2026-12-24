@@ -7,6 +7,7 @@ import {
   type ContextUnit,
   describeUnit,
   liveBufferedChunks,
+  selectSafePrefix,
 } from "../engine.js";
 import { type Host, SessionOM } from "../runtime.js";
 import { type ChunkData, OM_ACTIVATION, OM_CHUNK, replayState } from "../state.js";
@@ -530,5 +531,149 @@ describe("live ordered chunk coverage", () => {
     ).toEqual([[a], [c, d], [e, f]]);
     blocking.dispose();
     expect(result).toBeDefined();
+  });
+
+  it("re-observes an orphaned stale call across live intervals and makes progress after restart", async () => {
+    const a = append(session, user(textOf(1_200)));
+    const b = append(session, assistantText(textOf(1_200)));
+    await bufferBoundary();
+    const call = append(session, assistantToolCall("stale-call", "read", { path: "stale.ts" }));
+    const result = append(session, toolResult("stale-call", "read", textOf(1_200)));
+    await bufferBoundary();
+    const c = append(session, user(textOf(1_200)));
+    const d = append(session, assistantText(textOf(1_200)));
+    await bufferBoundary();
+    const seeded = replayState(session.getBranch());
+    expect(seeded.buffered.map((chunk) => chunk.entryIds)).toEqual([
+      [a, b],
+      [call, result],
+      [c, d],
+    ]);
+    const stale = seeded.buffered[1]!;
+
+    // Omit the stale call's result; the call remainder is followed in full chronology by
+    // later user/assistant entries across live [c,d], so it is an orphan, not pending.
+    session.appendContextEdit(result, null);
+    const e = append(session, user(textOf(60)));
+    const f = append(session, assistantText(textOf(60)));
+    await bufferBoundary();
+    const one = replayState(session.getBranch());
+    const orphanChunk = one.buffered.find(
+      (chunk) =>
+        chunk.id !== seeded.buffered[0]!.id &&
+        chunk.id !== seeded.buffered[1]!.id &&
+        chunk.id !== seeded.buffered[2]!.id,
+    )!;
+    expect(orphanChunk.entryIds).toEqual([call]);
+    // Commit the following split segment [e,f] too; the orphan chunk did not stall it.
+    commit(
+      session,
+      om.onSettle({ contextEntries: session.buildSessionProjection().entries }, host),
+    );
+    await om.settled();
+    const two = replayState(session.getBranch());
+    const tail = two.buffered.find(
+      (chunk) =>
+        chunk.id !== seeded.buffered[0]!.id &&
+        chunk.id !== seeded.buffered[1]!.id &&
+        chunk.id !== seeded.buffered[2]!.id &&
+        chunk.id !== orphanChunk.id,
+    )!;
+    expect(tail.entryIds).toEqual([e, f]);
+    expect(
+      liveBufferedChunks(two, observableUnits(session)).map((chunk) => chunk.entryIds),
+    ).toEqual([[a, b], [call], [c, d], [e, f]]);
+
+    // Restart, then publish in branch order with the orphan chunk included and stale chunk
+    // retired. Positive progress must not stall on the orphan or on a wake boundary.
+    om.dispose();
+    const restarted = new SessionOM(session.getSessionId(), {
+      ...liveConfig(),
+      retentionFloor: 0,
+    });
+    now += 2 * 60 * 60 * 1_000;
+    restarted.startRun(host);
+    await request(restarted, session, host);
+    commit(
+      session,
+      restarted.onSettle({ contextEntries: session.buildSessionProjection().entries }, host),
+    );
+    await restarted.settled();
+    const after = replayState(session.getBranch());
+    expect(after.activated).toEqual([
+      seeded.buffered[0]!.id,
+      orphanChunk.id,
+      seeded.buffered[2]!.id,
+      tail.id,
+    ]);
+    expect(after.activated).not.toContain(stale.id);
+    const activatedEntries = activeChunkEntryIds(session);
+    expect(activatedEntries).toEqual([a, b, call, c, d, e, f]);
+    expect(new Set(activatedEntries).size).toBe(activatedEntries.length);
+    expect(restarted.snapshot(host).status.liveChunks).toBe(0);
+    const compaction = await restarted.onCompact(host);
+    expect(compaction).toBeDefined();
+    restarted.dispose();
+  });
+
+  it("observes an orphaned stale call in its split blocking segment too", async () => {
+    const a = append(session, user(textOf(1_200)));
+    const b = append(session, assistantText(textOf(1_200)));
+    const call = append(session, assistantToolCall("blocked-call", "read", { path: "blocked.ts" }));
+    const result = append(session, toolResult("blocked-call", "read", textOf(1_200)));
+    const c = append(session, user(textOf(1_200)));
+    const d = append(session, assistantText(textOf(1_200)));
+    const e = append(session, user(textOf(60)));
+    const f = append(session, assistantText(textOf(60)));
+    session.appendCustomEntry(OM_CHUNK, seededChunk("older", [a, b]));
+    session.appendCustomEntry(OM_CHUNK, seededChunk("stale", [call, result]));
+    session.appendCustomEntry(OM_CHUNK, seededChunk("middle", [c, d]));
+    session.appendContextEdit(result, null);
+    const blocking = new SessionOM(session.getSessionId(), {
+      ...liveConfig(),
+      retentionFloor: 0,
+    });
+    const resultCompaction = await blocking.onCompact(host);
+    expect(resultCompaction).toBeDefined();
+    const state = replayState(session.getBranch());
+    const fresh = [...state.chunks.values()].filter(
+      (chunk) => !["older", "stale", "middle"].includes(chunk.id),
+    );
+    expect(fresh.map((chunk) => chunk.entryIds)).toEqual([[call], [e, f]]);
+    expect(
+      liveBufferedChunks(state, observableUnits(session)).map((chunk) => chunk.entryIds),
+    ).toEqual([[a, b], [call], [c, d], [e, f]]);
+    blocking.dispose();
+  });
+
+  it("does not treat a genuine pending call as orphaned across split segments", () => {
+    const pending: ContextUnit = {
+      entryId: "pending",
+      messages: [assistantToolCall("pending-call", "read", { path: "pending.ts" })],
+      tokens: 10,
+      observable: true,
+      read: true,
+      role: "assistant",
+      toolCallIds: ["pending-call"],
+      toolResultIds: [],
+    };
+    const earlier: ContextUnit = {
+      entryId: "earlier",
+      messages: [user("moved on")],
+      tokens: 10,
+      observable: true,
+      read: true,
+      role: "user",
+      toolCallIds: [],
+      toolResultIds: [],
+    };
+    expect(selectSafePrefix([pending], [earlier, pending])).toEqual([]);
+    const orphan: ContextUnit = {
+      ...pending,
+      entryId: "orphan",
+      toolCallIds: ["orphan-call"],
+    };
+    const later: ContextUnit = { ...earlier, entryId: "later" };
+    expect(selectSafePrefix([orphan], [orphan, later])).toEqual([orphan]);
   });
 });

@@ -139,10 +139,35 @@ export function shouldBuffer(status: OMStatus, config: ResolvedOMConfig): boolea
 }
 
 /**
- * The longest prefix of units that does not split a tool exchange: every tool call in the
- * prefix has its result in the prefix, and no result in the prefix lacks its call.
+ * Calls whose exchange can no longer complete because the conversation moved on to a new
+ * user or assistant message. Genuine pending calls (still open at the end of chronology)
+ * are not included.
  */
-export function selectSafePrefix(units: readonly ContextUnit[]): ContextUnit[] {
+export function orphanedToolCallIds(chronology: readonly ContextUnit[]): Set<string> {
+  const open = new Set<string>();
+  const orphaned = new Set<string>();
+  for (const unit of chronology) {
+    if (unit.role === "user" || unit.role === "assistant") {
+      for (const id of open) orphaned.add(id);
+      open.clear();
+    }
+    for (const id of unit.toolCallIds) open.add(id);
+    for (const id of unit.toolResultIds) open.delete(id);
+  }
+  return orphaned;
+}
+
+/**
+ * The longest prefix of `units` that is safe to observe. When evaluating one split segment,
+ * pass the full branch `chronology` so pair/orphan safety still sees later user/assistant
+ * messages and matching results across live covered intervals. Genuine pending calls stay
+ * unsafe until a later message or result resolves them.
+ */
+export function selectSafePrefix(
+  units: readonly ContextUnit[],
+  chronology: readonly ContextUnit[] = units,
+): ContextUnit[] {
+  const orphaned = orphanedToolCallIds(chronology);
   const openCalls = new Set<string>();
   let safeLength = 0;
   for (let index = 0; index < units.length; index += 1) {
@@ -151,7 +176,9 @@ export function selectSafePrefix(units: readonly ContextUnit[]): ContextUnit[] {
     // are orphans: Pi will never pair them, so they must not block the prefix (Mastra
     // selectSafeBufferPrefix treats only the newest pending call as live).
     if (unit.role === "user" || unit.role === "assistant") openCalls.clear();
-    for (const id of unit.toolCallIds) openCalls.add(id);
+    for (const id of unit.toolCallIds) {
+      if (!orphaned.has(id)) openCalls.add(id);
+    }
     for (const id of unit.toolResultIds) openCalls.delete(id);
     if (openCalls.size === 0) safeLength = index + 1;
   }

@@ -896,7 +896,7 @@ export class SessionOM {
     const coverage = liveCoverage(state, units);
     const segments = splitAtLiveCoverage(status.unbuffered, units, coverage);
     const slice = segments
-      .map((segment) => selectSafePrefix(segment))
+      .map((segment) => selectSafePrefix(segment, units))
       .find((part) => part.length > 0);
     if (!slice) return;
     const startedAt = host.now();
@@ -1049,14 +1049,14 @@ export class SessionOM {
         remaining = this.withoutRetainedTail(remaining, thresholdsFor(this.config, host.model));
       const coverage = liveCoverage(state, units);
       const safeSegments = splitAtLiveCoverage(remaining, units, coverage)
-        .map((segment) => selectSafePrefix(segment))
+        .map((segment) => selectSafePrefix(segment, units))
         .filter((segment) => segment.length > 0);
       if (safeSegments.length === 0) return;
       const safe = safeSegments.flat();
       this.blocking = `observing ${formatK(safe.reduce((total, unit) => total + unit.tokens, 0))}`;
       this.refreshStatus();
       const batches = safeSegments.flatMap((segment) =>
-        this.batches(segment, thresholdsFor(this.config, host.model)),
+        this.batches(segment, thresholdsFor(this.config, host.model), units),
       );
       const chunks: ChunkData[] = new Array(batches.length);
       let next = 0;
@@ -1115,7 +1115,11 @@ export class SessionOM {
   }
 
   /** Split at safe boundaries into batches near twice the buffer interval. */
-  private batches(units: readonly ContextUnit[], config: ResolvedOMConfig): ContextUnit[][] {
+  private batches(
+    units: readonly ContextUnit[],
+    config: ResolvedOMConfig,
+    chronology: readonly ContextUnit[] = units,
+  ): ContextUnit[][] {
     const limit = config.bufferTokens * BLOCKING_BATCH_FACTOR;
     const batches: ContextUnit[][] = [];
     let current: ContextUnit[] = [];
@@ -1123,7 +1127,7 @@ export class SessionOM {
     for (const unit of units) {
       current.push(unit);
       tokens += unit.tokens;
-      if (tokens >= limit && selectSafePrefix(current).length === current.length) {
+      if (tokens >= limit && selectSafePrefix(current, chronology).length === current.length) {
         batches.push(current);
         current = [];
         tokens = 0;
