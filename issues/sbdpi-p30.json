@@ -14,11 +14,15 @@
     {
       "text": "Non-author afa2ac15: accepted export isolation, OM invisible-entry parity, malformed history guard and native lifecycle refresh. Pi appends inline images outside renderer; tracked separately. Additional evidence: replay using pi-minions + /tmp/pi-transcript.0mj1eh/fleet.jsonl showed Started and Completed Review gate, Alt+O, Ctrl+O worked, density native stale completion confirmed.",
       "timestamp": "2026-12-28T22:22:02Z"
+    },
+    {
+      "text": "Committed c6d012b before resolving ambient test failures. f4777e5d re-ran gates on exact SHA in git archive /tmp/gate-c6d012b-QHzA5q/checkout. npm install --offline --no-audit --no-fund generated ignored lock. Lint, typecheck, transcript build and full tests passed: 435 files / 2384 tests, none skipped, VITEST_MAX_WORKERS=3 in bwrap with synthetic empty /root for hashline mock paths and disposable HOME/cache. Logs /tmp/gate-c6d012b-QHzA5q/logs/. Pi 1.10 TUI recheck: /export preserved live folding, exported codemode output and ENOENT, Alt+O reopened original. Minion completion compact/native/compact passed. Re-review pending.",
+      "timestamp": "2026-12-28T22:37:12Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Group Pi transcript activity without obscuring assistant or Minion messages",
   "type": "feature",
-  "updated_at": "2026-12-28T22:22:02Z"
+  "updated_at": "2026-12-28T22:37:12Z"
 }
