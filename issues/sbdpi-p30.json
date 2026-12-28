@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-28T22:02:42Z",
+  "description": "Compact and grouped summaries, native mode, per-group expansion and Ctrl+O. Exercise real Pi replay, streaming, codemode nested results, errors and Minions.",
+  "id": "sbdpi-p30",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Group Pi transcript activity without obscuring assistant or Minion messages",
+  "type": "feature",
+  "updated_at": "2026-12-28T22:02:42Z"
+}
