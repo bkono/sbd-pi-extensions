@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-28T22:22:01Z",
+  "description": "Pi 1.10 ToolExecutionComponent appends images after the self-rendered shell, outside registerToolRenderer. Keep image output visible for now, no global showImages changes. Revisit if Pi exposes per-row image control. Verify a read of a PNG on an image-capable terminal folds to one line and reopens the image.",
+  "id": "sbdpi-2ch",
+  "labels": [],
+  "priority": 3,
+  "status": "open",
+  "title": "Support folding Pi inline image previews when the host exposes image control",
+  "type": "feature",
+  "updated_at": "2026-12-28T22:22:01Z"
+}
