@@ -1,0 +1,40 @@
+{
+  "name": "@solvedbydev/pi-transcript-extension",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Fold Pi tool activity into expandable summaries between assistant messages",
+  "license": "MIT",
+  "main": "dist/index.mjs",
+  "types": "dist/index.d.mts",
+  "files": [
+    "dist",
+    "extension.mjs",
+    "README.md",
+    "LICENSE.md"
+  ],
+  "pi": {
+    "extensions": [
+      "./extension.mjs"
+    ]
+  },
+  "scripts": {
+    "build": "tsdown",
+    "clean": "rm -rf dist",
+    "prepublishOnly": "npm run clean && npm run build",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write ."
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": ">=1.5.2",
+    "@earendil-works/pi-tui": ">=1.5.2"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*",
+    "tsdown": "^0.21.7",
+    "typescript": "^6",
+    "vitest": "^4"
+  }
+}
