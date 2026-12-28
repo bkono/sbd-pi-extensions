@@ -6,9 +6,15 @@
   "description": "Compact and grouped summaries, native mode, per-group expansion and Ctrl+O. Exercise real Pi replay, streaming, codemode nested results, errors and Minions.",
   "id": "sbdpi-p30",
   "labels": [],
+  "comments": [
+    {
+      "text": "Pi 1.10 offline smoke with a synthetic provider: direct + codemode folded, caught error and failed command visible, Ctrl+O restored script and output. Alt+O and /fold worked; actual pi-minions replay exposed stale completion on switching to native. Config verified in fresh session: direct tools + codemode + Minions, OM filtered in, no hashline or workflow extension. Evidence fixtures in /tmp/pi-transcript.0mj1eh.",
+      "timestamp": "2026-12-28T22:13:25Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "Group Pi transcript activity without obscuring assistant or Minion messages",
   "type": "feature",
-  "updated_at": "2026-12-28T22:02:42Z"
+  "updated_at": "2026-12-28T22:13:25Z"
 }
