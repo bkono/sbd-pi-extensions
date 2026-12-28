@@ -18,11 +18,15 @@
     {
       "text": "Committed c6d012b before resolving ambient test failures. f4777e5d re-ran gates on exact SHA in git archive /tmp/gate-c6d012b-QHzA5q/checkout. npm install --offline --no-audit --no-fund generated ignored lock. Lint, typecheck, transcript build and full tests passed: 435 files / 2384 tests, none skipped, VITEST_MAX_WORKERS=3 in bwrap with synthetic empty /root for hashline mock paths and disposable HOME/cache. Logs /tmp/gate-c6d012b-QHzA5q/logs/. Pi 1.10 TUI recheck: /export preserved live folding, exported codemode output and ENOENT, Alt+O reopened original. Minion completion compact/native/compact passed. Re-review pending.",
       "timestamp": "2026-12-28T22:37:12Z"
+    },
+    {
+      "text": "Re-review 1294e93f found no blockers. Independent verifier b2181f3c PASS on c6d012be4e3ea86001b4777234dd1ac7ed51da24. Pi 1.10 offline fullscreen with synthetic provider: compact, grouped, native, 80x30 prose, /fold \u0026 Alt+O \u0026 Ctrl+O, caught nested failure, successful Minion lifecycle and failed packet replay, settings not persisted. Image exception confirmed Kitty vs no protocol. Evidence /tmp/verify-p30/. Mouse covered by real-component tests; Minion lifecycle was replayed, not live dispatch. PR https://github.com/bkono/sbd-pi-extensions/pull/28 ready, no merge. Codemode additive setting active on fresh Pi; permanent transcript opt-in for filtered Git installation awaits update.",
+      "timestamp": "2026-12-28T22:44:08Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Group Pi transcript activity without obscuring assistant or Minion messages",
   "type": "feature",
-  "updated_at": "2026-12-28T22:37:12Z"
+  "updated_at": "2026-12-28T22:44:08Z"
 }
