@@ -10,11 +10,15 @@
     {
       "text": "Reproduced by SGR mouse click on 24-call probe.jsonl in Pi 1.10, then Ctrl+O twice: Pi said collapsed but output 23 still visible. New red tests in compact and grouped. Green after dropping local open on global expansion and handling unclaimed output clicks before Pi can toggle individual tools. Added live tail collapse footer. Click footer, click plain output and Ctrl+O twice each restored folded summary in tmux. Isolated checks /tmp/gate-pnv-pX4H4I passed lint, typecheck, build and 2386 tests. Also tested PR bot claim separately in actual installed Pi: /density native then /new then /density displayed compact; did not reproduce.",
       "timestamp": "2026-12-29T01:32:43Z"
+    },
+    {
+      "text": "Independent review 4c4ab4dd APPROVE at 9902362133f5cec150a061865486dd45451ac0e5. Independent TUI verification ac035188 PASS same SHA. Reproduced original bug on c6d012b with 24 calls, compared fix in Pi 1.10 with SGR mouse. Footer, plain output, multiple opens including offscreen and Ctrl+O twice passed in compact/grouped. Native per-row clicks preserved. Evidence /tmp/verify-pnv/report.md. Separate native-to-compact stuck row confirmed.",
+      "timestamp": "2026-12-29T01:43:52Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Let users close a long transcript group below the fold and reset manual opens with Ctrl+O",
   "type": "bug",
-  "updated_at": "2026-12-29T01:32:43Z"
+  "updated_at": "2026-12-29T01:43:52Z"
 }
