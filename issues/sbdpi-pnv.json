@@ -6,9 +6,15 @@
   "description": "Click a long collapsed group with other groups folded. It must be possible to close it without scrolling to its header. Pi global expand then collapse must fold all local opens. Test Pi mouse routing and Ctrl+O, native mode, streaming and keyboard folds.",
   "id": "sbdpi-pnv",
   "labels": [],
+  "comments": [
+    {
+      "text": "Reproduced by SGR mouse click on 24-call probe.jsonl in Pi 1.10, then Ctrl+O twice: Pi said collapsed but output 23 still visible. New red tests in compact and grouped. Green after dropping local open on global expansion and handling unclaimed output clicks before Pi can toggle individual tools. Added live tail collapse footer. Click footer, click plain output and Ctrl+O twice each restored folded summary in tmux. Isolated checks /tmp/gate-pnv-pX4H4I passed lint, typecheck, build and 2386 tests. Also tested PR bot claim separately in actual installed Pi: /density native then /new then /density displayed compact; did not reproduce.",
+      "timestamp": "2026-12-29T01:32:43Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "Let users close a long transcript group below the fold and reset manual opens with Ctrl+O",
   "type": "bug",
-  "updated_at": "2026-12-29T01:26:08Z"
+  "updated_at": "2026-12-29T01:32:43Z"
 }
