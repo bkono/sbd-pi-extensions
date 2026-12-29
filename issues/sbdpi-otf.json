@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T20:07:13Z",
+  "description": "Mixed runs currently leave red failed commands on separate rows. Keep a legible count inline on the folded summary at narrow terminal widths, no raw error or command overflow, and preserve native details when opened. Include direct and codemode failures. Do not change execution, session data, or Minion packets.",
+  "id": "sbdpi-otf",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Fold failed tools into the transcript summary line",
+  "type": "bug",
+  "updated_at": "2026-12-29T20:07:13Z"
+}
