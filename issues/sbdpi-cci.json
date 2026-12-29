@@ -3,12 +3,12 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-29T08:20:47Z",
-  "description": "",
+  "description": "Repo AGENTS.md only on docs/repo-agent-guidance. Reviewed. Lint and typecheck passed. Generated ignored lockfile; package-version, manifest and OM runtime tests passed on rerun. Commit blocked by sbdpi-2q6. Rerun root gates before committing.",
   "id": "sbdpi-cci",
   "labels": [],
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "Rebuild repository AGENTS.md around Pi loading and delivery",
   "type": "task",
-  "updated_at": "2026-12-29T08:20:47Z"
+  "updated_at": "2026-12-29T08:24:07Z"
 }
