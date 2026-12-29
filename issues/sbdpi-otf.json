@@ -6,9 +6,15 @@
   "description": "Mixed runs currently leave red failed commands on separate rows. Keep a legible count inline on the folded summary at narrow terminal widths, no raw error or command overflow, and preserve native details when opened. Include direct and codemode failures. Do not change execution, session data, or Minion packets.",
   "id": "sbdpi-otf",
   "labels": [],
+  "comments": [
+    {
+      "text": "Committed a96cf17cf004f7233d4b1fa9706471792d9044fe with configured identity. Reviewer 30257174 approved code. Re-review 7f0e6f1d confirmed the final README examples. Final gates passed, 435 files / 2389 tests; logs /tmp/otf-Jy71P9/final-*.log. Real Pi 1.10 narrow and wide replay and expanded details in /tmp/otf-Jy71P9/. Pending independent verification.",
+      "timestamp": "2026-12-29T20:40:33Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "Fold failed tools into the transcript summary line",
   "type": "bug",
-  "updated_at": "2026-12-29T20:07:13Z"
+  "updated_at": "2026-12-29T20:40:33Z"
 }
