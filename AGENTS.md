@@ -1,80 +1,50 @@
-# AGENTS.md — @solvedbydev/pi-extensions
+# Pi extensions
 
-## Work Management
+Work from the npm workspace root (Node 24+). Extensions live in `packages/*`.
+Check the affected package for its own `AGENTS.md` before editing.
+If dependencies are present but the ignored root `package-lock.json` is missing,
+run `npm install --package-lock-only --ignore-scripts`. Hashline tests read it.
 
-This project tracks work with `bw` (beadwork), which persists to git — plans, progress, and decisions survive compaction, session boundaries, and context loss.
+## Keep both Pi load paths working
 
-Committing and closing issues are part of completing a task — not separate
-actions requiring additional permission.
+Pi reads `pi.extensions`, not `main`. Choose the manifest for the installation
+you're changing:
 
-We often have multiple agents working at the same time. Because of this, it is
-imperative you create atomic commits by staging only your changed files:
+- **Local checkout:** Root `package.json` selects which extensions load from
+  `packages/<name>/index.ts`. Adding a workspace doesn't enable it locally.
+  Don't add it to the root list unless it should load for checkout users.
+- **npm install:** Each package's `package.json` points to `./extension.mjs`.
+  Keep that package-root shim as a default re-export of the tsdown output.
+  Pi labels entries by parent directory and filename, so pointing every package
+  straight at `dist/index.mjs` makes them indistinguishable in `pi config`.
+  Include the shim and build output in `files`.
 
-```sh
-git add <your changed files> && git commit -m "<conventional commit style message>"
-```
+Keep host-provided `@earendil-works/pi-*` modules and `typebox` external to the
+build. Declare the ones you use as peers with development copies for local checks.
+Import schema `Type` and `Static` from `typebox`. Existing `complete` and
+`registerFauxProvider` calls use `@earendil-works/pi-ai/compat`.
 
-Use conventional commit prefixes: `feat:`, `fix:`, `chore:`, `refactor:`,
-`docs:`, `test:`, `ci:`, etc. Scope to the package when it helps clarity
-(e.g., `feat(pi-om): add token counting`).
+For packaging changes, run `npm run build -w <workspace>` from the root, then
+`npm pack --dry-run` in that package. Inspect the file list. The repo test
+`tests/pi-manifests.test.ts` checks paths, build configuration and label
+uniqueness, not the contents of an actual tarball.
 
-## Project Structure
+## Verify and deliver
 
-npm workspace monorepo using tsdown for builds.
-
-- `packages/*` — libraries (published as `@solvedbydev/*`)
-- `apps/*` — applications (bundled to single-binary distributions)
-
-## Quality Gates
-
-In this repo, quality matters! If you added logic but not tests, your work is not complete. Untested code is legacy code is a job unfinished. Prefer a red/green/refactor model for adding new code.
-No task is considered done until **lint, tests, and typecheck all pass clean**.
-Run these before marking work complete, before committing, and before any handoff:
-
-```sh
-npm run lint          # biome check (lint + format + organize-imports)
-npm run test          # vitest across all workspaces
-npm run typecheck     # tsc --noEmit across all workspaces
-```
-
-If lint reports fixable issues, apply them with:
+Track work and decisions in `bw` (Beadwork). Add a behavioral test for new logic.
+Use workspace scripts while iterating. Before committing, handing off or calling
+work complete, run all three gates from the root. Workspace tests alone skip the
+repo-level manifest checks.
 
 ```sh
-npm run lint:fix      # biome check --write (safe fixes only)
+npm run lint
+npm run test
+npm run typecheck
 ```
 
-Unsafe fixes (`biome check --write --unsafe`) should be reviewed before
-committing — they can change behavior in edge cases.
+All three must pass cleanly. Justify any necessary `biome-ignore` at the site.
+Scope fixes to your files. Root `lint:fix` can rewrite another agent's work.
 
-Each workspace package also exposes its own scoped scripts, useful when
-iterating within a single package:
-
-```sh
-npm run lint -w @solvedbydev/pi-om-extension
-npm run lint:fix -w @solvedbydev/pi-om-extension
-npm run test -w @solvedbydev/pi-om-extension
-npm run typecheck -w @solvedbydev/pi-om-extension
-```
-
-Residual warnings are acceptable only when explicitly documented with a
-`biome-ignore` comment and justification. Errors are never acceptable in
-completed work.
-
-## Build
-
-```sh
-npm run build             # tsdown workspace build (all packages + apps)
-npm run build:packages    # only packages/*
-npm run build:apps        # only apps/*
-npm run dev               # tsdown watch mode
-```
-
-## Conventions
-
-- **Formatting:** 2 spaces, double quotes, 100 char line width, LF line endings (biome)
-- **Commits:** conventional commits (`feat:`, `fix:`, `chore:`, etc.)
-- **Namespacing:** all packages use `@solvedbydev/*`
-- **Pi extensions:** peer/dev-depend on `@earendil-works/pi-*` and `typebox`;
-  externalize those in tsdown config (`neverBundle`) since pi loads extensions
-  via jiti at runtime. Schema `Type`/`Static` come from `typebox`;
-  `complete`/`getModel`/`registerFauxProvider` come from `@earendil-works/pi-ai/compat`.
+Stage only your paths and check the staged diff for unrelated changes. Make
+atomic commits using `type(scope): description - (bead-id)` (omit the suffix
+when there's no bead). Commit and close completed beads as part of delivery.
