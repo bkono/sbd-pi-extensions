@@ -56,10 +56,8 @@ export default function transcriptExtension(pi: ExtensionAPI) {
     const choices = new Map<string, Group>(
       transcript.groups
         .flatMap((group, i) => {
-          const label = group
-            .labels()
-            .map((l) => l.text)
-            .join(" · ");
+          const { outcomes, activity, notices } = group.summary();
+          const label = [...outcomes, ...activity, ...notices].map((l) => l.text).join(" · ");
           return label ? [[`${i + 1} ${group.open ? "▾" : "▸"} ${label}`, group] as const] : [];
         })
         .reverse(),

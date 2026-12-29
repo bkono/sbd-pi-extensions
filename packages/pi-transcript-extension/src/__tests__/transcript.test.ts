@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from "node:util";
 import { initTheme, type ToolExecutionComponent } from "@earendil-works/pi-coding-agent";
 import { Text, visibleWidth } from "@earendil-works/pi-tui";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -50,6 +51,56 @@ describe("transcript in Pi", () => {
     expect(b.render(80)).toEqual([]);
   });
 
+  it.each([
+    "compact",
+    "grouped",
+  ])("keeps a failed shell chain inline and expands the full error in %s", async (density) => {
+    const { row, command, ui } = createTranscriptHarness({
+      history: [assistant(call("a", "bash"), call("b", "bash"))],
+    });
+    await command("density", density);
+    const ok = row("a", "bash", { command: "npm test" });
+    const failed = row("b", "bash", {
+      command: "cd /tmp/trial; mkdir workspace; cp -r missing workspace",
+    });
+    ok.updateResult(result("passed"));
+    failed.updateResult(result("cp: cannot stat missing", undefined, true));
+    const folded = "\n ◈ Ran 1 command · ✗ 1 failed";
+    expect(view(ok, failed)).toBe(folded);
+    for (const width of [12, 22, 28]) {
+      const lines = ok.render(width).filter(Boolean);
+      expect(lines).toHaveLength(1);
+      expect(visibleWidth(lines[0])).toBeLessThanOrEqual(width);
+      expect(stripVTControlCharacters(lines[0])).toContain("✗ 1 failed");
+    }
+    await command("fold");
+    expect(ui.select.mock.calls[0][1][0]).toContain("1 failed");
+    expect(view(ok, failed)).toContain("cp: cannot stat missing");
+    expect(view(ok, failed)).toContain("cp -r missing workspace");
+    click(failed, "Collapse group");
+    expect(view(ok, failed)).toBe(folded);
+  });
+
+  it("combines direct and nested errors without counting a failed script twice", () => {
+    const { row, emit } = createTranscriptHarness({ history: [assistant(call("a"))] });
+    const a = row("a");
+    a.updateResult(result("not found", { error: "ENOENT" }));
+    expect(view(a)).toBe("\n ✗ Read failed");
+    click(a, "Read failed");
+    expect(view(a)).toContain("▾ ✗ Read failed");
+    expect(view(a)).toContain("not found");
+    click(a, "Collapse group");
+    emit("message_end", assistant(call("b", "codemode")));
+    const b = row("b", "codemode", { code: "await read()" });
+    const calls = [{ name: "read", args: "{}", status: "error", error: "bad path" }];
+    b.updateResult(result("Script error: bad path", { calls }, true));
+    expect(view(a, b)).toBe("\n ✗ 2 failed");
+    b.updateResult(
+      result("Script error: timeout", { calls: [{ name: "bash", status: "ok" }] }, true),
+    );
+    expect(view(a, b)).toBe("\n ◈ Ran 1 command · ✗ 2 failed");
+  });
+
   it("keeps live source order, partial script snapshots, caught errors, and cancellation through redraws", () => {
     const { row, emit } = createTranscriptHarness();
     const a = row("a"),
@@ -72,10 +123,8 @@ describe("transcript in Pi", () => {
       }),
     );
     a.updateResult(result("done"));
-    expect(view(a, b)).toContain("Explored 2 files");
-    expect(view(a, b)).toContain("Failed make · exit 42");
-    expect(view(a, b)).toContain("Cancelled edit");
-    expect(view(a, b)).not.toContain("Ran");
+    expect(view(a, b)).toBe("\n ◈ Explored 2 files · ✗ 1 failed · ⊘ 1 cancelled");
+    expect(stripVTControlCharacters(a.render(12).join(""))).toContain("✗ 1 failed");
     expect(a.render(12).every((l) => visibleWidth(l) <= 12)).toBe(true);
   });
 
@@ -157,6 +206,8 @@ describe("transcript in Pi", () => {
     );
     expect(view(s)).toContain("Started Review changes");
     expect(view(s)).toContain("Rejected no agent");
+    s.updateResult(result("No active group", undefined, true));
+    expect(view(s)).toContain("Failed orchestrate · No active group");
     const packet = {
       details: {
         changed: [{ eventClass: "settled", description: "Review changes" }],

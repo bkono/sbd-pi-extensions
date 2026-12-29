@@ -38,7 +38,6 @@ export interface Action {
   name: string;
   subject: string;
   status: "ok" | "running" | "error" | "cancelled";
-  error?: string;
   diff?: string;
 }
 
@@ -69,7 +68,6 @@ export function activity(name: string, args: unknown, details?: unknown): Action
         subject: subject(preview(call.args)),
         status:
           status === "ok" || status === "running" || status === "cancelled" ? status : "error",
-        error: line(call.error),
       };
     });
   }

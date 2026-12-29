@@ -66,10 +66,16 @@ export interface Row {
   notices: Label[];
 }
 
+interface Summary {
+  activity: Label[];
+  outcomes: Label[];
+  notices: Label[];
+}
+
 export class Group {
   open = false;
   members: Row[] = [];
-  private cached?: Label[];
+  private cached?: Summary;
 
   constructor(private grouped: boolean) {}
 
@@ -82,31 +88,39 @@ export class Group {
     for (const row of this.members) row.invalidate?.();
   }
 
-  labels(): Label[] {
+  summary(): Summary {
     if (this.cached) return this.cached;
     const actions = this.members.flatMap((row) => row.actions);
     const summaries = summarize(actions);
-    const labels: Label[] = [];
+    const activity: Label[] = [];
     if (summaries.length) {
       for (const text of this.grouped ? summaries : [summaries.join(" · ")]) {
-        labels.push({ text, tone: actions.length === 1 ? "success" : "muted" });
+        activity.push({ text, tone: actions.length === 1 ? "success" : "muted" });
       }
     }
+    const outcomes: Label[] = [];
+    const failed = actions.filter((a) => a.status === "error");
+    const cancelled = actions.filter((a) => a.status === "cancelled").length;
+    if (failed.length) {
+      const name = failed[0].name;
+      const subject =
+        category(name) === "command"
+          ? "Command"
+          : name[0].toUpperCase() + name.slice(1).replaceAll("_", " ");
+      const text = actions.length === 1 ? `${subject} failed` : `${failed.length} failed`;
+      outcomes.push({ tone: "error", text: `✗ ${text}` });
+    }
+    if (cancelled) outcomes.push({ tone: "warning", text: `⊘ ${cancelled} cancelled` });
+    const notices: Label[] = [];
     for (const row of this.members) {
       for (const action of row.actions) {
-        if (action.status === "ok") continue;
-        const running = action.status === "running";
-        const verb = running ? "Running" : action.status === "cancelled" ? "Cancelled" : "Failed";
-        const target = action.subject || action.name;
-        labels.push({
-          tone: running ? "warning" : "error",
-          text: `${verb} ${target}${action.error ? ` · ${action.error}` : ""}`,
-        });
+        if (action.status === "running")
+          notices.push({ tone: "warning", text: `Running ${action.subject || action.name}` });
       }
-      labels.push(...row.notices);
+      notices.push(...row.notices);
     }
-    this.cached = labels;
-    return labels;
+    this.cached = { activity, outcomes, notices };
+    return this.cached;
   }
 }
 
