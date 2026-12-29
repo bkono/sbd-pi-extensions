@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T01:43:52Z",
+  "description": "Independent review 4c4ab4dd and Pi 1.10 verification ac035188 on 9902362 found a separate pre-existing defect. /density native, click a read row to expand just it, then /density compact. The read output stays open without the group header; the sibling stays folded. Ctrl+O twice restores normal folds. Evidence /tmp/verify-pnv/report.md and /tmp/verify-pnv/shots/73* through 77*. Check both compact and grouped on return from native, preserve native per-row interaction and global expand behavior. Separate from sbdpi-pnv.",
+  "id": "sbdpi-va5",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Restore folded group headers when leaving native density with a tool row open",
+  "type": "bug",
+  "updated_at": "2026-12-29T01:43:52Z"
+}
