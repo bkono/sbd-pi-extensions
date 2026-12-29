@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T01:26:07Z",
+  "description": "Click a long collapsed group with other groups folded. It must be possible to close it without scrolling to its header. Pi global expand then collapse must fold all local opens. Test Pi mouse routing and Ctrl+O, native mode, streaming and keyboard folds.",
+  "id": "sbdpi-pnv",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Let users close a long transcript group below the fold and reset manual opens with Ctrl+O",
+  "type": "bug",
+  "updated_at": "2026-12-29T01:26:07Z"
+}
