@@ -2,6 +2,8 @@
   "assignee": "unknown",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-29T08:16:51Z",
+  "close_reason": "Pushed 9902362 and squash-merged PR #28 as a9e0ecc (identical tree). Updated the installed Pi package to a9e0ecc and included the transcript in the active filter. Fresh Pi 1.10 without -e started compact, opened the 24-call group with a footer and closed it with Ctrl+O twice. Minions, OM and transcript loaded together, codemode active. Evidence /tmp/pnv-installed-VeqpeR.",
   "created": "2026-12-29T01:26:07Z",
   "description": "Click a long collapsed group with other groups folded. It must be possible to close it without scrolling to its header. Pi global expand then collapse must fold all local opens. Test Pi mouse routing and Ctrl+O, native mode, streaming and keyboard folds.",
   "id": "sbdpi-pnv",
@@ -17,8 +19,8 @@
     }
   ],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Let users close a long transcript group below the fold and reset manual opens with Ctrl+O",
   "type": "bug",
-  "updated_at": "2026-12-29T01:43:52Z"
+  "updated_at": "2026-12-29T08:16:51Z"
 }
