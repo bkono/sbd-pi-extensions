@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-29T08:24:03Z",
+  "description": "As an ordinary user, npm run test -- packages/pi-hashline-readmap/tests/write-fs-errors.test.ts fails both mocked write permission cases. Pi realpath on /root/locked{,2}.txt throws EACCES in getMutationQueueKey before the write mock. Use portable fixtures and assess the real error path separately.",
+  "id": "sbdpi-2q6",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Hashline permission tests fail before write when /root is inaccessible",
+  "type": "bug",
+  "updated_at": "2026-12-29T08:24:03Z"
+}
