@@ -1,4 +1,4 @@
-import type { Theme, ToolRenderers } from "@earendil-works/pi-coding-agent";
+import type { ExtensionUIContext, Theme, ToolRenderers } from "@earendil-works/pi-coding-agent";
 import {
   Box,
   type Component,
@@ -24,24 +24,37 @@ interface Slots {
 
 function header(group: Group, theme: Theme, pad: number): Component {
   const icons = { error: "✗", warning: "…", success: "◆", muted: "◈" };
-  return new MouseRegion(
-    {
-      invalidate() {},
-      render(width) {
-        const labels = group.labels();
-        return labels.map(({ text, tone }, i) => {
-          const icon = i === 0 && group.open ? "▾" : icons[tone];
-          const label = theme.fg(tone === "success" ? "muted" : tone, text);
-          return truncateToWidth(`${" ".repeat(pad)}${theme.fg(tone, icon)} ${label}`, width);
-        });
-      },
+  return {
+    invalidate() {},
+    render(width) {
+      return group.labels().map(({ text, tone }, i) => {
+        const icon = i === 0 && group.open ? "▾" : icons[tone];
+        const label = theme.fg(tone === "success" ? "muted" : tone, text);
+        return truncateToWidth(`${" ".repeat(pad)}${theme.fg(tone, icon)} ${label}`, width);
+      });
     },
-    (event) => {
-      if (event.type !== "click" || event.button !== "left") return;
-      group.toggle();
-      return { handled: true };
+  };
+}
+
+function foldable(frame: Container, group: Group): Component {
+  // Let nested controls handle clicks first, then toggle the group instead of letting
+  // Pi's outer mouse region pin just one tool row open.
+  return new MouseRegion(frame, (event) => {
+    if (event.type !== "click" || event.button !== "left") return;
+    group.toggle();
+    return { handled: true };
+  });
+}
+
+function footer(group: Group, row: Row, theme: Theme, pad: number): Component {
+  return {
+    invalidate() {},
+    render(width) {
+      // A streaming group can grow without rebuilding its previous last row.
+      if (group.members.at(-1) !== row) return [];
+      return [truncateToWidth(" ".repeat(pad) + theme.fg("accent", "▴ Collapse group"), width)];
     },
-  );
+  };
 }
 
 function update(row: Row, context: Context, details: unknown, output: string) {
@@ -84,7 +97,11 @@ function shell(native: ToolRenderers, theme: Theme, context: Context) {
   return new Box(context.outputPad, 1, (text) => theme.bg(color, text));
 }
 
-export function wrap(transcript: Transcript, native: ToolRenderers): ToolRenderers {
+export function wrap(
+  transcript: Transcript,
+  native: ToolRenderers,
+  ui: Pick<ExtensionUIContext, "getToolsExpanded">,
+): ToolRenderers {
   const { renderCall, renderResult } = native;
   if (!renderCall || !renderResult) return native;
   return {
@@ -112,11 +129,14 @@ export function wrap(transcript: Transcript, native: ToolRenderers): ToolRendere
       if (row && group) {
         row.invalidate = context.invalidate;
         if (context.isPartial) update(row, context, undefined, "");
-        if (transcript.density !== "native" && !context.expanded) {
+        // Pi redraws every row on global expansion. Retire local overrides now so
+        // global collapse closes everything, without intercepting the user's keybinding.
+        if (ui.getToolsExpanded()) group.open = false;
+        else if (transcript.density !== "native" && !context.expanded) {
           if (group.members.find((r) => r.invalidate) === row) {
             frame.addChild(header(group, theme, context.outputPad));
           }
-          if (!group.open) return frame;
+          if (!group.open) return foldable(frame, group);
         }
       }
       const expanded = context.expanded || !!group?.open;
@@ -124,6 +144,10 @@ export function wrap(transcript: Transcript, native: ToolRenderers): ToolRendere
       slots.call = renderCall(args, theme, { ...context, expanded, lastComponent: slots.call });
       slots.body.addChild(slots.call);
       frame.addChild(slots.body);
+      if (row && group?.open) {
+        frame.addChild(footer(group, row, theme, context.outputPad));
+        return foldable(frame, group);
+      }
       return frame;
     },
     renderResult(result, options, theme, context) {

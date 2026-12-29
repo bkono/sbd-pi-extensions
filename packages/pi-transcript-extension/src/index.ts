@@ -6,27 +6,27 @@ import { crossedBoundary, densities, type Group, Transcript } from "./transcript
 
 export default function transcriptExtension(pi: ExtensionAPI) {
   const transcript = new Transcript();
-  let active = false;
+  let tui: ExtensionContext["ui"] | undefined;
   function restore(ctx: ExtensionContext) {
-    if (active) transcript.restore(ctx.sessionManager.buildContextEntries());
+    if (tui) transcript.restore(ctx.sessionManager.buildContextEntries());
   }
   pi.on("session_start", (_, ctx) => {
-    active = ctx.mode === "tui";
-    if (!active) return;
-    ctx.ui.setHiddenThinkingLabel("");
+    tui = ctx.mode === "tui" ? ctx.ui : undefined;
+    if (!tui) return;
+    tui.setHiddenThinkingLabel("");
     restore(ctx);
   });
   pi.on("session_tree", (_, ctx) => restore(ctx));
   pi.on("session_compact", (_, ctx) => restore(ctx));
   pi.on("message_end", ({ message }, ctx) => {
-    if (!active) return;
+    if (!tui) return;
     if (message?.role === "assistant" && crossedBoundary(ctx.sessionManager, message))
       transcript.endRun();
     transcript.message(message);
   });
   pi.registerToolRenderer((name, next) => {
     const native = next();
-    return active && native && category(name) ? wrap(transcript, native) : native;
+    return tui && native && category(name) ? wrap(transcript, native, tui) : native;
   });
   pi.registerMessageRenderer("minion-lifecycle", lifecycle(transcript));
 
@@ -35,7 +35,7 @@ export default function transcriptExtension(pi: ExtensionAPI) {
     getArgumentCompletions: (prefix) =>
       densities.filter((s) => s.startsWith(prefix)).map((value) => ({ label: value, value })),
     async handler(args, ctx) {
-      if (!active) return;
+      if (!tui) return;
       const choice =
         args.trim() ||
         (await ctx.ui.select(`Transcript density (${transcript.density})`, [...densities]));
@@ -48,8 +48,8 @@ export default function transcriptExtension(pi: ExtensionAPI) {
     },
   });
   async function fold(ctx: ExtensionContext) {
-    if (!active) return;
-    if (transcript.density === "native" || ctx.ui.getToolsExpanded()) {
+    if (!tui) return;
+    if (transcript.density === "native" || tui.getToolsExpanded()) {
       ctx.ui.notify("Switch to compact or grouped with tools collapsed first.");
       return;
     }

@@ -44,13 +44,13 @@ Folding activates only in TUI mode. Print, JSON, and RPC hosts are unaffected.
 | `native` | Every tool call and minion lifecycle message renders the way Pi renders it without this extension. |
 | `/density [compact\|grouped\|native]` | Set the density for the current session. Without an argument Pi prompts for a choice. The setting is session-local and is not persisted; a new session starts at `compact`. |
 | `/fold` or `Alt+O` | Pick one tool group and toggle it open or closed. It also requires a non-native density and collapsed tools. |
-| Click a group header | Toggle that group with the left mouse button. |
-| `Ctrl+O` | Pi's global expand-tools toggle. Expanded tool rows and lifecycle messages use Pi's native rendering; collapsing returns to the selected density. This extension never changes Pi's global expanded state. |
+| Left click (fullscreen) | Click a header to open a group. Click the header, plain output or **▴ Collapse group** at the bottom to close it. |
+| `Ctrl+O` | Expand all tools with Pi's native rendering. Press again to collapse **all** groups, including ones opened manually. |
 
 While `compact` or `grouped` is active, the hidden-thinking label is cleared. `native` restores
 Pi's default label.
 
-Each group header is clickable. Opening one group does not open its neighbors. Folding is
+Opening one group does not open its neighbors. Folding is
 recomputed locally when the density changes, including for messages Pi has already rendered.
 
 ## Codemode

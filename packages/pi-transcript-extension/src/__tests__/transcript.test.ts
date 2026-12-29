@@ -1,4 +1,4 @@
-import { initTheme } from "@earendil-works/pi-coding-agent";
+import { initTheme, type ToolExecutionComponent } from "@earendil-works/pi-coding-agent";
 import { Text, visibleWidth } from "@earendil-works/pi-tui";
 import { beforeAll, describe, expect, it } from "vitest";
 import { assistant, call, createTranscriptHarness, result, view } from "./fixture.js";
@@ -6,6 +6,13 @@ import { assistant, call, createTranscriptHarness, result, view } from "./fixtur
 beforeAll(() => initTheme("dark", false));
 
 const prose = { type: "text", text: "Next step" };
+
+function click(row: ToolExecutionComponent, target: string) {
+  const lines = row.render(110);
+  const y = lines.findIndex((line) => line.includes(target));
+  expect(y, `visible click target: ${target}`).toBeGreaterThan(0);
+  row.handleMouse({ type: "click", button: "left", x: 3, y, width: 110, height: lines.length });
+}
 
 describe("transcript in Pi", () => {
   it("folds across turns, separates prose and Minions, and lets a single group open without touching neighbors", async () => {
@@ -76,17 +83,54 @@ describe("transcript in Pi", () => {
     const { row, emit } = createTranscriptHarness({ history: [assistant(call("a"))] });
     const a = row("a");
     a.updateResult(result("first detail"));
-    view(a);
-    const click = () =>
-      a.handleMouse({ type: "click", button: "left", x: 2, y: 1, width: 110, height: 10 });
-    click();
+    click(a, "Explored");
     expect(view(a)).toContain("first detail");
+    expect(view(a)).toContain("Collapse group");
     emit("message_end", assistant(call("b")));
     const b = row("b");
     b.updateResult(result("second detail"));
     expect(view(a, b)).toContain("second detail");
-    click();
+    expect(view(a)).not.toContain("Collapse group");
+    click(b, "Collapse group");
     expect(view(a, b)).not.toContain("detail");
+    click(a, "Explored");
+    click(b, "second detail");
+    expect(view(a, b)).not.toContain("detail");
+    click(a, "Explored");
+    click(a, "Explored");
+    expect(view(a, b)).not.toContain("detail");
+  });
+
+  it.each([
+    "compact",
+    "grouped",
+  ])("global expand/collapse clears mouse and keyboard opens in %s", async (density) => {
+    const { row, command, ui } = createTranscriptHarness({
+      history: [
+        assistant(call("a"), call("b")),
+        assistant(prose, call("c")),
+        assistant(prose, call("d")),
+      ],
+    });
+    await command("density", density);
+    const rows = ["a", "b", "c", "d"].map((id) => row(id));
+    for (const r of rows) r.updateResult(result("original detail"));
+    const folded = view(...rows);
+    click(rows[0], "Explored");
+    await command("fold");
+    expect(view(...rows).match(/original detail/g)).toHaveLength(3);
+    ui.getToolsExpanded = () => true;
+    for (const r of rows) r.setExpanded(true);
+    expect(view(...rows).match(/original detail/g)).toHaveLength(4);
+    expect(view(...rows)).not.toContain("Collapse group");
+    // Pi lets users toggle a single native tool even while globally expanded.
+    click(rows[0], "original detail");
+    expect(view(...rows)).not.toContain("Explored");
+    ui.getToolsExpanded = () => false;
+    for (const r of rows) r.setExpanded(false);
+    expect(view(...rows)).toBe(folded);
+    click(rows[0], "Explored");
+    expect(view(...rows).match(/original detail/g)).toHaveLength(2);
   });
 
   it.each(["session_tree", "session_compact"])("discards old groups on %s", async (event) => {
