@@ -6,6 +6,7 @@ import {
   MouseRegion,
   Text,
   truncateToWidth,
+  visibleWidth,
 } from "@earendil-works/pi-tui";
 import { activity, line, record } from "./activity.js";
 import { registrations } from "./minions.js";
@@ -27,11 +28,28 @@ function header(group: Group, theme: Theme, pad: number): Component {
   return {
     invalidate() {},
     render(width) {
-      return group.labels().map(({ text, tone }, i) => {
-        const icon = i === 0 && group.open ? "▾" : icons[tone];
+      const { activity, outcomes, notices } = group.summary();
+      const indent = " ".repeat(pad);
+      const lines = [...activity, ...notices].map(({ text, tone }, i) => {
+        const first = i === 0 && (activity.length || !outcomes.length);
+        const icon = first && group.open ? "▾" : icons[tone];
         const label = theme.fg(tone === "success" ? "muted" : tone, text);
-        return truncateToWidth(`${" ".repeat(pad)}${theme.fg(tone, icon)} ${label}`, width);
+        return `${indent}${theme.fg(tone, icon)} ${label}`;
       });
+      if (outcomes.length) {
+        // Reserve the count before truncating a long path. Never replace a live notice.
+        const separator = theme.fg("muted", " · ");
+        const counts = outcomes.map(({ tone, text }) => theme.fg(tone, text)).join(separator);
+        const room = width - visibleWidth(separator + counts);
+        if (activity.length && room > pad + 3) {
+          lines[0] = truncateToWidth(lines[0], room, "…") + separator + counts;
+        } else {
+          const marker =
+            group.open && visibleWidth(counts) + pad + 2 <= width ? theme.fg("muted", "▾ ") : "";
+          lines.splice(0, activity.length ? 1 : 0, indent + marker + counts);
+        }
+      }
+      return lines.map((line) => truncateToWidth(line, width, "…"));
     },
   };
 }
@@ -62,28 +80,27 @@ function update(row: Row, context: Context, details: unknown, output: string) {
   const { args, isError, isPartial } = context;
   const { calls, error } = record(details);
   const actions = activity(row.name, args, details);
-  row.actions = [];
+  const nested = row.name === "codemode" && Array.isArray(calls) && calls.length > 0;
+  row.actions = nested ? actions : [];
   row.notices = [];
-  const subject = row.name === "codemode" ? row.name : actions[0].subject || row.name;
-  if (isError) {
-    row.notices.push({ tone: "error", text: `Failed ${subject}${output ? ` · ${output}` : ""}` });
+  if (row.name === "orchestrate" && isError) {
+    row.notices.push({ tone: "error", text: `Failed orchestrate${output ? ` · ${output}` : ""}` });
+  } else if (isError || (!isPartial && error && row.name !== "orchestrate")) {
+    // A rejected nested call can also fail its script. Count the operation once,
+    // but keep a script failure after otherwise successful calls visible.
+    if (!row.actions.some((a) => a.status === "error"))
+      row.actions.push({ name: row.name, subject: "", status: "error" });
   } else if (isPartial) {
+    if (row.actions.some((a) => a.status === "running")) return;
+    const subject = row.name === "codemode" ? row.name : actions[0].subject || row.name;
     const verb = context.executionStarted ? "Running" : "Pending";
     row.notices.push({ tone: "warning", text: `${verb} ${subject}` });
   } else if (row.name === "orchestrate") {
     row.notices = registrations(details);
     if (!row.notices.length)
       row.notices.push({ tone: "warning", text: output || "Orchestration result unavailable" });
-  } else if (error) {
-    row.notices.push({ tone: "error", text: `Failed ${subject} · ${line(error)}` });
   } else {
     row.actions = actions;
-    return;
-  }
-  // Scripts can fail after making real edits, or catch a failed call and succeed.
-  if (row.name === "codemode" && Array.isArray(calls) && calls.length) {
-    row.actions = actions;
-    if (isPartial && actions.some((action) => action.status === "running")) row.notices = [];
   }
 }
 
@@ -155,7 +172,8 @@ export function wrap(
       if (!slots) return renderResult(result, options, theme, context);
       const row = transcript.row(context.toolCallId);
       if (row) {
-        const first = result.content.find((c) => c.type === "text");
+        const first =
+          row.name === "orchestrate" ? result.content.find((c) => c.type === "text") : undefined;
         const output = first?.type === "text" ? line(first.text.slice(0, 300)) : "";
         update(row, context, result.details, output);
       }

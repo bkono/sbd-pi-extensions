@@ -53,6 +53,14 @@ Pi's default label.
 Opening one group does not open its neighbors. Folding is
 recomputed locally when the density changes, including for messages Pi has already rendered.
 
+A single failed tool shows a short label such as `✗ Read failed`. In a group of several
+calls, failures appear as a count on the summary line.
+For example, `◈ Ran 3 commands · Explored 2 files · ✗ 1 failed`. The activity counts include
+successful calls only. Cancellations are distinguished from failures only when Pi supplies
+cancelled status, which happens for nested codemode calls; Pi reports aborted direct commands as
+errors. Open the group to see the original command and error. A failed codemode script counts once
+if no nested call already reports a failure.
+
 ## Codemode
 
 `codemode` is off by default in Pi. Opt in while keeping the direct `read`, `bash`, `edit`, and
