@@ -6,9 +6,15 @@
   "description": "Under headroom avoid waits across context, turn end and settle. Preserve pressure, publication, ordered preparation and selection isolation. Prove via offline Pi RPC for lead and toggle, regression tests, independent review and verification. PR only.",
   "id": "sbdpi-qrg",
   "labels": [],
+  "comments": [
+    {
+      "text": "Baseline c4c1fbd and Pi 1.10.0 reproduced offline in /tmp/om-late.kBueST/base. Lead and toggle wait for 13 batches, abort during first still starts 12 more with pressure=false. On fix/om-late-activation use 60k for eager background start only, keep existing pressure projection and wake gates. Need run cancellation across waiting for an in-flight worker and direct work, progress before and during wait, no stale effects and normal buffering across idle.",
+      "timestamp": "2026-12-30T00:33:04Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "OM: keep late activation responsive and cancel blocking preparation",
   "type": "bug",
-  "updated_at": "2026-12-30T00:32:43Z"
+  "updated_at": "2026-12-30T00:33:04Z"
 }
