@@ -20,11 +20,15 @@
     {
       "text": "Candidate 80709aaad89eb844738c43a42a98f722942ce1b3 (PR https://github.com/bkono/sbd-pi-extensions/pull/30). Root npm run lint, test (2395/2395), typecheck passed with bwrap --bind / / --tmpfs /root --dev-bind /dev /dev --proc /proc -- for existing Hashline /root fixture sbdpi-2q6 (host fails those two). No Hashline edits. Sol non-author review found no actionable issues. Separate Sol verifier PASS on isolated SHA, Pi 1.10.0 offline RPC: both activations 2/2 through settle while held vs 0/2 baseline; serial idle, wake edits, cancel direct/adopted provider ignoring abort, pause, new_session, status, recall, compact and next input. Evidence /tmp/om-independent.NC7Sat-rpc/VERDICT.md and /tmp/om-late.kBueST/candidate-rpc.txt. UI API verified, no visual TUI or live-model quality evaluation. No merge or installation changes.",
       "timestamp": "2026-12-30T01:02:07Z"
+    },
+    {
+      "text": "Bryan approved merge and local update. Squash-merged PR #30 as dcda9fa, same Git tree 7674f7a as reviewed 80709aa. Fast-forwarded main and updated only git:github.com/bkono/sbd-pi-extensions with pi update --extension. Both clean. Pi 1.10.0 offline RPC using installed checkout discovered via the configured filter passed 43/43 including lead, toggle, pressure and cancellation. Evidence /tmp/om-installed.fmu9JaWF/last-results.json. Pre-existing processes still need /reload.",
+      "timestamp": "2026-12-30T01:22:36Z"
     }
   ],
   "priority": 1,
   "status": "closed",
   "title": "OM: keep late activation responsive and cancel blocking preparation",
   "type": "bug",
-  "updated_at": "2026-12-30T01:02:13Z"
+  "updated_at": "2026-12-30T01:22:36Z"
 }
