@@ -10,11 +10,15 @@
     {
       "text": "Baseline c4c1fbd and Pi 1.10.0 reproduced offline in /tmp/om-late.kBueST/base. Lead and toggle wait for 13 batches, abort during first still starts 12 more with pressure=false. On fix/om-late-activation use 60k for eager background start only, keep existing pressure projection and wake gates. Need run cancellation across waiting for an in-flight worker and direct work, progress before and during wait, no stale effects and normal buffering across idle.",
       "timestamp": "2026-12-30T00:33:04Z"
+    },
+    {
+      "text": "Real Pi ctx.signal abort fired at context; pre-fix cooperative and ignoring provider both persisted stale chunks + activation. First candidate ran two requests for lead + toggle with observer held, prepared all original entries in 13 batches, published at next wake, passed 43 RPC checks. Keeping exported observationBlockAfter and status compatibility, using shouldCatchUp for request scheduling and a single ordered writer that yields to pressure/compaction after one batch.",
+      "timestamp": "2026-12-30T00:48:44Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "OM: keep late activation responsive and cancel blocking preparation",
   "type": "bug",
-  "updated_at": "2026-12-30T00:33:04Z"
+  "updated_at": "2026-12-30T00:48:44Z"
 }
