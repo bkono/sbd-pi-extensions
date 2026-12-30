@@ -2,6 +2,8 @@
   "assignee": "Bryan Konowitz",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-30T01:02:13Z",
+  "close_reason": "Reviewed and independently verified 80709aa. PR #30 ready. Merge and installed update excluded.",
   "created": "2026-12-30T00:32:38Z",
   "description": "Under headroom avoid waits across context, turn end and settle. Preserve pressure, publication, ordered preparation and selection isolation. Prove via offline Pi RPC for lead and toggle, regression tests, independent review and verification. PR only.",
   "id": "sbdpi-qrg",
@@ -21,8 +23,8 @@
     }
   ],
   "priority": 1,
-  "status": "in_progress",
+  "status": "closed",
   "title": "OM: keep late activation responsive and cancel blocking preparation",
   "type": "bug",
-  "updated_at": "2026-12-30T01:02:07Z"
+  "updated_at": "2026-12-30T01:02:13Z"
 }
