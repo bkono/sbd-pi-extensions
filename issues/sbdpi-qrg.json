@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-30T00:32:38Z",
+  "description": "Under headroom avoid waits across context, turn end and settle. Preserve pressure, publication, ordered preparation and selection isolation. Prove via offline Pi RPC for lead and toggle, regression tests, independent review and verification. PR only.",
+  "id": "sbdpi-qrg",
+  "labels": [],
+  "priority": 1,
+  "status": "open",
+  "title": "OM: keep late activation responsive and cancel blocking preparation",
+  "type": "bug",
+  "updated_at": "2026-12-30T00:32:38Z"
+}
