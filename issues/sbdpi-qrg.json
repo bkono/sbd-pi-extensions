@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Bryan Konowitz",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-30T00:32:38Z",
@@ -7,8 +7,8 @@
   "id": "sbdpi-qrg",
   "labels": [],
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "OM: keep late activation responsive and cancel blocking preparation",
   "type": "bug",
-  "updated_at": "2026-12-30T00:32:38Z"
+  "updated_at": "2026-12-30T00:32:43Z"
 }
