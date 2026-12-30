@@ -92,7 +92,7 @@ describe("review regressions", () => {
     }
     const snapshot = om.snapshot(host);
     expect(registry.calls.length).toBeGreaterThan(1);
-    expect(snapshot.status.mustBlock).toBe(false);
+    expect(snapshot.status.shouldCatchUp).toBe(false);
     om.onIdle();
     host.model = { ...host.model!, provider: "anthropic" };
     await request_(om);
@@ -233,10 +233,13 @@ describe("review regressions", () => {
     append(session, assistantToolCall("big", "read", { path: "big" }));
     append(session, toolResult("big", "read", "lorem ".repeat(70_000)));
     append(session, assistantText("read it"));
-    await om.onTurnEnd({ contextEntries: session.buildSessionProjection().entries }, host);
+    host.model = { ...host.model!, contextWindow: 64_000 };
+    await request_(om);
     const callsAfterFirst = registry.calls.length;
     expect(callsAfterFirst).toBeGreaterThan(0);
-    await om.onTurnEnd({ contextEntries: session.buildSessionProjection().entries }, host);
+    await request_(om);
+    await om.onTurnEnd({ contextEntries: host.projection() }, host);
+    await om.settled();
     expect(registry.calls.length).toBe(callsAfterFirst);
     expect(om.snapshot(host).lastError).toMatch(/provider down/);
   });

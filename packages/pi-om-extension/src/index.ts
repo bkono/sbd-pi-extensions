@@ -81,6 +81,7 @@ export default function piObservationalMemory(pi: ExtensionAPI): void {
         }
         return false;
       },
+      signal: ctx.signal,
       cwd: ctx.cwd,
       get skills() {
         return pi
@@ -180,6 +181,7 @@ export default function piObservationalMemory(pi: ExtensionAPI): void {
     return messages ? { messages } : undefined;
   });
   pi.on("turn_end", async (event, ctx) => {
+    if (event.outcome === "aborted") return;
     const drafts = await session(ctx).onTurnEnd(
       {
         contextEntries: event.context.contextEntries,

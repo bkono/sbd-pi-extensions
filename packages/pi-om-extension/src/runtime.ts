@@ -50,6 +50,8 @@ import { resolveActivationTTL } from "./upstream/activation-ttl";
 
 /** What the runtime needs from Pi for one hook invocation. */
 export interface Host {
+  /** Pi run at hook entry. Idle callbacks may have no active run. */
+  signal?: AbortSignal;
   selected(): boolean;
   skills?: readonly DiscoveredSkill[];
   cwd?: string;
@@ -71,6 +73,7 @@ export type OMEventKind =
   | "settle"
   | "buffer"
   | "activate"
+  | "block-start"
   | "block"
   | "reflect-buffer"
   | "reflect-activate"
@@ -160,34 +163,54 @@ function formatK(tokens: number): string {
   return tokens < 1_000 ? `${tokens}` : `${(tokens / 1_000).toFixed(1)}k`;
 }
 
-async function withTimeout<T>(promise: Promise<T> | undefined, ms: number): Promise<void> {
-  if (!promise) return;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  await Promise.race([
-    promise.then(
-      () => undefined,
-      () => undefined,
-    ),
-    new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, ms);
-    }),
-  ]);
-  if (timer) clearTimeout(timer);
+type CatchUpReason = "pressure" | "compaction";
+type BlockingReason = CatchUpReason | "reflection";
+
+// A foreground wait may adopt work started on an earlier turn. Forward
+// cancellation only while it is waiting, without invalidating the session.
+class Preparation {
+  readonly done: Promise<void>;
+  waiting = false;
+  private readonly cancel = new AbortController();
+
+  constructor(signal: AbortSignal, work: (signal: AbortSignal) => Promise<void>) {
+    this.done = work(AbortSignal.any([signal, this.cancel.signal]));
+  }
+
+  async wait(signal: AbortSignal, ms: number) {
+    const cancel = () => this.cancel.abort();
+    if (signal.aborted) return;
+    this.waiting = true;
+    signal.addEventListener("abort", cancel, { once: true });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        this.done,
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, ms);
+        }),
+      ]);
+    } finally {
+      this.waiting = false;
+      clearTimeout(timer);
+      signal.removeEventListener("abort", cancel);
+    }
+  }
 }
 
 /** One branch-relative engine. Preparation can finish anywhere; publication
  * requires a real outgoing request or a landed Pi checkpoint. */
 export class SessionOM {
   private readonly tokens = new MessageTokenCache();
-  private bufferOp?: Promise<void>;
-  private reflectionOp?: Promise<void>;
+  private bufferOp?: Preparation;
+  private reflectionOp?: Preparation;
   private wake = true;
   private abort = new AbortController();
   private disposed = false;
   private lastHost?: Host;
   private lastError?: string;
   private lastFailover?: string;
-  private blocking?: string;
+  private blocking?: { reason: BlockingReason };
   private retained?: { key: string; value: ReturnType<typeof retainSkills> };
   private sectionCache?: { key: string; section: string | undefined };
   private lastPrefixKey?: string;
@@ -205,6 +228,7 @@ export class SessionOM {
     this.abort = new AbortController();
     this.bufferOp = undefined;
     this.reflectionOp = undefined;
+    this.blocking = undefined;
     this.backoff.clear();
     this.sectionCache = undefined;
     this.retained = undefined;
@@ -215,7 +239,11 @@ export class SessionOM {
   }
   async settled() {
     while (this.bufferOp || this.reflectionOp)
-      await Promise.allSettled([this.bufferOp, this.reflectionOp]);
+      await Promise.allSettled([this.bufferOp?.done, this.reflectionOp?.done]);
+  }
+
+  private workSignal(cancel?: AbortSignal) {
+    return cancel ? AbortSignal.any([cancel, this.abort.signal]) : this.abort.signal;
   }
 
   onModelSelect(host: Host) {
@@ -379,11 +407,12 @@ export class SessionOM {
       this.refreshStatus();
       return;
     }
-    const signal = this.abort.signal;
+    const signal = this.workSignal(host.signal);
     const projection = host.projection();
     const units = this.units(projection);
     const status = computeStatus(units, state, this.config);
     let view = this.project(messages, host, state, projection);
+    if (signal.aborted) return view.output === messages ? undefined : view.output;
     const before = view.tokens;
     const window = host.model?.contextWindow;
     const budget =
@@ -405,7 +434,7 @@ export class SessionOM {
       };
       if (pressure) preview();
       if (pressure && view.tokens >= budget) {
-        await this.catchUp(host, "pressure", undefined, () => {
+        await this.catchUp(host, "pressure", signal, () => {
           plan = planned();
           preview();
           return view.tokens < budget;
@@ -434,7 +463,7 @@ export class SessionOM {
         view = this.project(messages, host, state, projection);
       }
     }
-    if (enabled && !pressure && status.mustBlock) await this.catchUp(host, "backlog");
+    if (enabled && !pressure && status.shouldCatchUp) this.startBuffer(host, signal);
     this.updateStatus(host, projection, state);
     this.record(
       "context",
@@ -537,12 +566,12 @@ export class SessionOM {
     if (!this.enabled(host)) return [];
     this.lastHost = host;
     const started = host.now();
-    const signal = this.abort.signal;
+    const signal = this.workSignal(host.signal);
+    if (signal.aborted) return [];
     const status = computeStatus(this.units(input.contextEntries), this.state(host), this.config);
-    if (status.mustBlock) await this.catchUp(host, "backlog");
-    else this.startBuffer(host);
-    if (signal.aborted || !this.enabled(host)) return [];
-    await this.prepareReflection(host);
+    this.startBuffer(host, signal);
+    const reflection = this.prepareReflection(host, signal);
+    if (reflection) await this.whileBlocking(host, "reflection", signal, reflection);
     if (signal.aborted) return [];
     this.refreshStatus();
     this.record(
@@ -557,8 +586,10 @@ export class SessionOM {
   onSettle(input: { contextEntries: ProjectedSessionEntry[] }, host: Host): SessionBoundaryDraft[] {
     if (!this.enabled(host)) return [];
     this.lastHost = host;
-    this.startBuffer(host);
-    void this.prepareReflection(host);
+    const signal = this.workSignal(host.signal);
+    if (signal.aborted) return [];
+    this.startBuffer(host, signal);
+    this.prepareReflection(host, signal);
     this.refreshStatus();
     return this.edits(input.contextEntries, host);
   }
@@ -567,10 +598,11 @@ export class SessionOM {
    * exclusively from the landed compaction, even if Pi never notifies us. */
   async onCompact(host: Host, signal?: AbortSignal) {
     if (!this.enabled(host) || signal?.aborted) return;
-    const epoch = this.abort.signal;
+    this.lastHost = host;
+    const lifetime = this.workSignal(signal);
     const started = host.now();
-    await this.catchUp(host, "compaction", signal);
-    if (epoch.aborted || signal?.aborted || !this.enabled(host)) return;
+    await this.catchUp(host, "compaction", lifetime);
+    if (lifetime.aborted || !this.enabled(host)) return;
     const projection = host.projection();
     const units = this.units(projection);
     const plan = this.planPublication(this.state(host), units, projection, "compaction", host);
@@ -631,7 +663,10 @@ export class SessionOM {
 
   snapshot(host: Host): {
     state: OMState;
-    status: OMStatus;
+    status: OMStatus & {
+      /** @deprecated Use shouldCatchUp. Backlog alone no longer blocks. */
+      mustBlock: boolean;
+    };
     bufferInFlight: boolean;
     reflectionInFlight: boolean;
     bufferedReflectionTokens?: number;
@@ -641,9 +676,10 @@ export class SessionOM {
     lastFailover?: string;
   } {
     const state = this.state(host);
+    const status = computeStatus(this.units(host.projection()), state, this.config);
     return {
       state,
-      status: computeStatus(this.units(host.projection()), state, this.config),
+      status: { ...status, mustBlock: status.shouldCatchUp },
       bufferInFlight: Boolean(this.bufferOp),
       reflectionInFlight: Boolean(this.reflectionOp),
       bufferedReflectionTokens: state.prepared?.observationTokens,
@@ -781,9 +817,8 @@ export class SessionOM {
     state: OMState,
     host: Host,
     candidates: Model<Api>[],
-    options: { buffered: boolean; signal?: AbortSignal },
+    options: { buffered: boolean; signal: AbortSignal },
   ): Promise<ChunkData> {
-    const signal = options.signal;
     const result = await observe(
       host.registry,
       candidates,
@@ -801,10 +836,11 @@ export class SessionOM {
         toolResultMaxTokens: this.config.observerToolResultMaxTokens,
       },
       {
-        signal: signal ? AbortSignal.any([this.abort.signal, signal]) : this.abort.signal,
+        signal: options.signal,
         timeoutMs: this.config.modelCallTimeoutMs,
       },
     );
+    options.signal.throwIfAborted();
     if (result.failures.length > 0) this.recordFailover(host, result.failures, result.model);
     else this.lastFailover = undefined;
     const entryIds = units.map((unit) => unit.entryId);
@@ -840,52 +876,70 @@ export class SessionOM {
     host.setSessionName(title);
   }
 
-  private startBuffer(host: Host) {
+  private startBuffer(host: Host, signal: AbortSignal) {
     if (this.bufferOp || this.backedOff("buffer", host) || this.backedOff("block", host)) return;
-    const signal = this.abort.signal;
-    const op = this.drain(host, "background", signal).finally(() => {
-      if (this.bufferOp === op) this.bufferOp = undefined;
-      this.refreshStatus();
-    });
-    this.bufferOp = op;
+    this.startDrain(host, "background", signal);
   }
 
-  private bufferBusy() {
-    return this.bufferOp !== undefined;
-  }
-  private async catchUp(
+  private startDrain(
     host: Host,
-    kind: "backlog" | "pressure" | "compaction",
-    cancel?: AbortSignal,
+    kind: "background" | CatchUpReason,
+    signal: AbortSignal,
     relieved?: () => boolean,
   ) {
-    const signal = cancel ? AbortSignal.any([cancel, this.abort.signal]) : this.abort.signal;
-    if (this.backedOff("block", host) || signal.aborted) return;
-    const started = host.now();
-    if (this.bufferOp) {
-      await withTimeout(this.bufferOp, this.config.bufferWaitMs);
-      this.record("block", started, host, `wait for preparation · ${kind}`);
-      if (this.bufferBusy() || signal.aborted || relieved?.()) return;
-    }
-    if (!this.enabled(host)) return;
-    this.blocking = "observing";
-    const op = this.drain(host, kind, signal, relieved);
+    const op = new Preparation(signal, (active) =>
+      this.drain(host, kind, active, relieved).finally(() => {
+        if (this.bufferOp === op) this.bufferOp = undefined;
+        this.refreshStatus();
+      }),
+    );
     this.bufferOp = op;
+    return op.done;
+  }
+
+  private async whileBlocking(
+    host: Host,
+    reason: BlockingReason,
+    signal: AbortSignal,
+    work: () => Promise<void>,
+  ) {
+    const started = host.now();
+    const wait = { reason };
+    this.blocking = wait;
+    this.record("block-start", started, host, reason);
+    this.refreshStatus();
     try {
-      await op;
+      await work();
     } finally {
-      if (this.bufferOp === op) this.bufferOp = undefined;
-      this.blocking = undefined;
+      if (this.blocking === wait) this.blocking = undefined;
       this.refreshStatus();
-      this.record("block", started, host, kind);
+      this.record("block", started, host, signal.aborted ? `${reason} cancelled` : reason);
     }
+  }
+
+  private async catchUp(
+    host: Host,
+    kind: CatchUpReason,
+    signal: AbortSignal,
+    relieved?: () => boolean,
+  ) {
+    if (this.backedOff("block", host) || signal.aborted) return;
+    await this.whileBlocking(host, kind, signal, async () => {
+      // The background writer yields after its current batch. Remeasure
+      // before spending another call or waiting for unrelated history.
+      if (this.bufferOp) {
+        await this.bufferOp.wait(signal, this.config.bufferWaitMs);
+        if (signal.aborted || this.bufferOp || relieved?.()) return;
+      }
+      if (this.enabled(host)) await this.startDrain(host, kind, signal, relieved);
+    });
   }
 
   /** One ordered writer. Each iteration must cover at least one more live
    * entry. A late result can never extend a different branch or selection. */
   private async drain(
     host: Host,
-    kind: "background" | "pressure" | "backlog" | "compaction",
+    kind: "background" | CatchUpReason,
     signal: AbortSignal,
     relieved?: () => boolean,
   ) {
@@ -896,7 +950,7 @@ export class SessionOM {
         const state = this.state(host);
         const units = this.units(host.projection());
         const status = computeStatus(units, state, this.config);
-        if (background && !shouldBuffer({ ...status, mustBlock: false }, this.config)) break;
+        if (background && !shouldBuffer(status, this.config)) break;
         let remaining = background ? status.unbuffered : status.unbuffered.filter((u) => u.read);
         if (kind === "compaction") remaining = this.withoutRetainedTail(remaining, this.config);
         const batch = this.nextBatch(selectSafePrefix(remaining));
@@ -929,17 +983,20 @@ export class SessionOM {
           host,
           `${kind} ${formatK(chunk.messageTokens)} → ${formatK(chunk.observationTokens)}`,
         );
-        if (relieved?.()) break;
+        if (this.blocking) this.refreshStatus();
+        if (relieved?.() || (background && this.bufferOp?.waiting)) break;
       }
     } catch (error) {
-      if (!signal.aborted && this.enabled(host)) {
+      if (signal.aborted) this.record("dropped", host.now(), host, "cancelled preparation");
+      else if (this.enabled(host)) {
         this.bumpBackoff(key, host);
         this.fail(host, error);
       }
     }
   }
 
-  private async prepareReflection(host: Host) {
+  /** Start preparation at either boundary. Only turn_end may invoke the returned wait. */
+  private prepareReflection(host: Host, lifetime: AbortSignal) {
     if (!this.enabled(host) || this.backedOff("reflect", host)) return;
     const state = this.state(host);
     const decision = decideReflection({
@@ -950,54 +1007,53 @@ export class SessionOM {
     });
     if (decision.kind === "activate-buffer" || decision.kind === "none") return;
     const sync = decision.kind === "sync";
-    if (this.reflectionOp) {
-      if (sync) await withTimeout(this.reflectionOp, this.config.bufferWaitMs);
-      return;
-    }
-    const signal = this.abort.signal;
+    const pending = this.reflectionOp;
+    if (pending) return sync ? () => pending.wait(lifetime, this.config.bufferWaitMs) : undefined;
     const slice = selectReflectionSlice(state, sync ? Infinity : this.config.reflectionBufferAt);
     const activeChunks = state.activeChunks.filter((c) => slice.chunkIds.includes(c.id));
     const started = host.now();
-    const op = reflect(
-      host.registry,
-      this.models(host),
-      renderActiveObservations({ ...state, activeChunks }),
-      sync ? this.config.reflectionTokens : Math.round(slice.tokens * 0.75),
-      { buffered: !sync, signal, timeoutMs: this.config.modelCallTimeoutMs },
-    )
-      .then((result) => {
-        if (signal.aborted || !this.enabled(host)) return;
-        const now = this.state(host);
-        if (
-          now.reflection?.id !== state.reflection?.id ||
-          !slice.chunkIds.every((id) => now.activeChunks.some((c) => c.id === id))
-        )
-          return;
-        if (result.failures.length) this.recordFailover(host, result.failures, result.model);
-        host.appendEntry(OM_READY, {
-          v: 1,
-          baseReflectionId: state.reflection?.id,
-          chunkIds: slice.chunkIds,
-          inputTokens: slice.tokens,
-          model: result.model,
-          observations: result.observations,
-          observationTokens: result.observationTokens,
-          wholeFoldGroup: result.wholeFoldGroup,
-        });
-        this.backoff.delete("reflect");
-        this.record(sync ? "reflect-sync" : "reflect-buffer", started, host, "prepared");
-      })
-      .catch((error) => {
-        if (signal.aborted || !this.enabled(host)) return;
-        this.bumpBackoff("reflect", host);
-        this.fail(host, error);
-      })
-      .finally(() => {
-        if (this.reflectionOp === op) this.reflectionOp = undefined;
-        this.refreshStatus();
-      });
+    const op = new Preparation(lifetime, (signal) =>
+      reflect(
+        host.registry,
+        this.models(host),
+        renderActiveObservations({ ...state, activeChunks }),
+        sync ? this.config.reflectionTokens : Math.round(slice.tokens * 0.75),
+        { buffered: !sync, signal, timeoutMs: this.config.modelCallTimeoutMs },
+      )
+        .then((result) => {
+          if (signal.aborted || !this.enabled(host)) return;
+          const now = this.state(host);
+          if (
+            now.reflection?.id !== state.reflection?.id ||
+            !slice.chunkIds.every((id) => now.activeChunks.some((c) => c.id === id))
+          )
+            return;
+          if (result.failures.length) this.recordFailover(host, result.failures, result.model);
+          host.appendEntry(OM_READY, {
+            v: 1,
+            baseReflectionId: state.reflection?.id,
+            chunkIds: slice.chunkIds,
+            inputTokens: slice.tokens,
+            model: result.model,
+            observations: result.observations,
+            observationTokens: result.observationTokens,
+            wholeFoldGroup: result.wholeFoldGroup,
+          });
+          this.backoff.delete("reflect");
+          this.record(sync ? "reflect-sync" : "reflect-buffer", started, host, "prepared");
+        })
+        .catch((error) => {
+          if (signal.aborted || !this.enabled(host)) return;
+          this.bumpBackoff("reflect", host);
+          this.fail(host, error);
+        })
+        .finally(() => {
+          if (this.reflectionOp === op) this.reflectionOp = undefined;
+          this.refreshStatus();
+        }),
+    );
     this.reflectionOp = op;
-    if (sync) await op;
+    return sync ? () => op.done : undefined;
   }
 
   /** Drops the newest units holding the retention floor, so compaction keeps a raw tail. */
@@ -1097,8 +1153,14 @@ export class SessionOM {
     ];
     const off = this.disabledReason(host);
     if (off) parts.push(`paused · ${off}`);
-    else if (this.blocking) parts.push(`⏳ ${this.blocking}`);
-    else {
+    else if (this.blocking) {
+      const reason = this.blocking.reason;
+      parts.push(
+        reason === "reflection"
+          ? "⏳ reflecting"
+          : `⏳ ${reason === "pressure" ? "context pressure" : reason} · ${formatK(status.unbufferedTokens)} unprepared`,
+      );
+    } else {
       if (this.bufferOp) parts.push("observing…");
       if (this.reflectionOp) parts.push("reflecting…");
     }

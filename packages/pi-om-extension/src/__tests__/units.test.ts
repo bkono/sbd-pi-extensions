@@ -221,11 +221,11 @@ describe("engine", () => {
     expect(shouldBuffer(nearThreshold, c)).toBe(true);
   });
 
-  it("never buffers at blockAfter, where the blocking path takes over", () => {
+  it("keeps buffering at the request-time catch-up threshold", () => {
     const c = config();
     const status = computeStatus([unit("a", 60_000)], replayState([]), c);
-    expect(status.mustBlock).toBe(true);
-    expect(shouldBuffer(status, c)).toBe(false);
+    expect(status.shouldCatchUp).toBe(true);
+    expect(shouldBuffer(status, c)).toBe(true);
   });
 
   it("activates down to the retention floor at a chunk boundary (Mastra boundary math)", () => {

@@ -52,7 +52,7 @@ describe("SessionOM", () => {
     om.onIdle();
   });
 
-  it("never waits on the observer below blockAfter, even when it hangs (P1)", async () => {
+  it("never waits on the observer below the catch-up threshold, even when it hangs (P1)", async () => {
     const hang = deferred<string>();
     registry.respond = () => hang.promise;
     let worst = 0;
@@ -63,7 +63,7 @@ describe("SessionOM", () => {
     }
     const snapshot = om.snapshot(host);
     expect(snapshot.status.pendingTokens).toBeGreaterThan(50_000);
-    expect(snapshot.status.mustBlock).toBe(false);
+    expect(snapshot.status.shouldCatchUp).toBe(false);
     expect(snapshot.bufferInFlight).toBe(true);
     expect(worst).toBeLessThan(250); // token counting only; no model call on the critical path
     hang.resolve(OBSERVATION_RESPONSE);
@@ -189,7 +189,7 @@ describe("SessionOM", () => {
     ).toBe(true);
   });
 
-  it("catches up above blockAfter without publishing", async () => {
+  it("prepares an oversized exchange asynchronously without publishing", async () => {
     // one huge read jumps straight past 60k with nothing buffered yet
     const hang = deferred<string>();
     registry.respond = () => hang.promise;
@@ -211,10 +211,11 @@ describe("SessionOM", () => {
       host,
     );
     commit(session, drafts);
-    expect(om.events.some((e) => e.kind === "block")).toBe(true);
+    await om.settled();
+    expect(om.events.some((e) => e.kind === "block")).toBe(false);
     expect(customTypes(drafts)).not.toContain(OM_ACTIVATION);
-    expect(om.snapshot(host).status.mustBlock).toBe(false);
-    expect(assistantEntryId).toBeTruthy();
+    expect(om.snapshot(host).status.shouldCatchUp).toBe(false);
+    expect(om.snapshot(host).state.buffered.flatMap((c) => c.entryIds)).toContain(assistantEntryId);
   });
 
   it("buffers a reflection from 20k observation tokens and swaps it in at 40k", async () => {
@@ -263,6 +264,22 @@ describe("SessionOM", () => {
     om.onIdle();
 
     expect(await omSection(restarted, host)).toBe(section);
+  });
+
+  it("releases a blocked compaction on cancellation even when the observer ignores it", async () => {
+    append(session, assistantText(textOf(9_000)));
+    append(session, assistantText(textOf(3_000)));
+    const held = deferred<string>();
+    registry.respond = () => held.promise;
+    const cancel = new AbortController();
+    const proposal = om.onCompact(host, cancel.signal);
+    expect(registry.calls).toHaveLength(1);
+    cancel.abort();
+    expect(await proposal).toBeUndefined();
+    expect(registry.calls[0]?.signal?.aborted).toBe(true);
+    held.resolve(OBSERVATION_RESPONSE);
+    await om.settled();
+    expect(om.snapshot(host).state.chunks.size).toBe(0);
   });
 
   it("replaces Pi's summarizer on compaction, keeping from the first unobserved entry", async () => {

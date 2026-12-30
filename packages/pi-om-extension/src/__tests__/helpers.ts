@@ -129,7 +129,7 @@ Continue fixing the auth bug.
 </suggested-response>`;
 
 export interface FakeRegistry extends ModelAccess {
-  calls: { model: string; system: string; user: string }[];
+  calls: { model: string; system: string; user: string; signal?: AbortSignal }[];
   respond: Responder;
   auth: Set<string>;
 }
@@ -156,13 +156,14 @@ export function fakeRegistry(auth: string[] = ["openai-codex/gpt-6-luna"]): Fake
     auth: new Set(auth),
     find: (provider, modelId) => fakeModel(provider, modelId),
     hasConfiguredAuth: (model) => registry.auth.has(`${model.provider}/${model.id}`),
-    streamSimple: (model, context) => ({
+    streamSimple: (model, context, options) => ({
       result: async (): Promise<AssistantMessage> => {
         const userMessage = context.messages[0] as { content: string };
         registry.calls.push({
           model: `${model.provider}/${model.id}`,
           system: context.systemPrompt ?? "",
           user: String(userMessage.content),
+          signal: options?.signal,
         });
         const text = await registry.respond(context, model);
         return {

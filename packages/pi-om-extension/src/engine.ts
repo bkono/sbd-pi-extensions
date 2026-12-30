@@ -78,10 +78,11 @@ export interface OMStatus {
   unobserved: ContextUnit[];
   unbuffered: ContextUnit[];
   threshold: number;
+  /** The configured catch-up threshold, retained for snapshot consumers. */
   blockAfter: number;
   shouldObserve: boolean;
-  /** Catch up on unprepared history. This is never permission to publish. */
-  mustBlock: boolean;
+  /** Start preparing now. Only visible input pressure can block a request. */
+  shouldCatchUp: boolean;
   canActivate: boolean;
   observationTokens: number;
 }
@@ -108,7 +109,7 @@ export function computeStatus(
     threshold,
     blockAfter,
     shouldObserve: pendingTokens >= threshold,
-    mustBlock: unbufferedTokens >= blockAfter,
+    shouldCatchUp: unbufferedTokens >= blockAfter,
     canActivate: activatableChunks(state, units).length > 0,
     observationTokens: state.observationTokens,
   };
@@ -124,7 +125,6 @@ function sum(units: readonly ContextUnit[]): number {
  * measured on unbuffered tokens, which is equivalent and needs no persisted boundary.
  */
 export function shouldBuffer(status: OMStatus, config: ResolvedOMConfig): boolean {
-  if (status.mustBlock) return false;
   if (status.unbuffered.length === 0) return false;
   const rampPoint = 30_000 - config.bufferTokens * 1.1;
   const interval =
