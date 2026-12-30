@@ -14,11 +14,15 @@
     {
       "text": "Real Pi ctx.signal abort fired at context; pre-fix cooperative and ignoring provider both persisted stale chunks + activation. First candidate ran two requests for lead + toggle with observer held, prepared all original entries in 13 batches, published at next wake, passed 43 RPC checks. Keeping exported observationBlockAfter and status compatibility, using shouldCatchUp for request scheduling and a single ordered writer that yields to pressure/compaction after one batch.",
       "timestamp": "2026-12-30T00:48:44Z"
+    },
+    {
+      "text": "Candidate 80709aaad89eb844738c43a42a98f722942ce1b3 (PR https://github.com/bkono/sbd-pi-extensions/pull/30). Root npm run lint, test (2395/2395), typecheck passed with bwrap --bind / / --tmpfs /root --dev-bind /dev /dev --proc /proc -- for existing Hashline /root fixture sbdpi-2q6 (host fails those two). No Hashline edits. Sol non-author review found no actionable issues. Separate Sol verifier PASS on isolated SHA, Pi 1.10.0 offline RPC: both activations 2/2 through settle while held vs 0/2 baseline; serial idle, wake edits, cancel direct/adopted provider ignoring abort, pause, new_session, status, recall, compact and next input. Evidence /tmp/om-independent.NC7Sat-rpc/VERDICT.md and /tmp/om-late.kBueST/candidate-rpc.txt. UI API verified, no visual TUI or live-model quality evaluation. No merge or installation changes.",
+      "timestamp": "2026-12-30T01:02:07Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "OM: keep late activation responsive and cancel blocking preparation",
   "type": "bug",
-  "updated_at": "2026-12-30T00:48:44Z"
+  "updated_at": "2026-12-30T01:02:07Z"
 }
