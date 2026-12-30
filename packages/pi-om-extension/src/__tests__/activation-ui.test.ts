@@ -1,5 +1,5 @@
 import type { EntryRenderer, ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { type ActivationData, type ChunkData, OM_ACTIVATION, replayState } from "../state.js";
 import { registerRenderers } from "../ui.js";
 import { extension } from "./extension.js";
@@ -128,6 +128,9 @@ describe("activation transcript", () => {
       ...h.boundary(),
       message: { role: "assistant", usage: { input: 991, cacheRead: 80, cacheWrite: 7 } },
     });
+    await vi.waitFor(() =>
+      expect(replayState(h.session.getBranch()).buffered.length).toBeGreaterThan(0),
+    );
     expect(replayState(h.session.getBranch()).activated).toHaveLength(0);
     await h.fire("agent_settled");
     h.ctx.model = fakeModel("anthropic", "claude-opus-5-5");

@@ -118,6 +118,21 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+// A provider can ignore the signal. Stop waiting and discard its late result anyway.
+async function resultUntilAbort(result: Promise<AssistantMessage>, signal: AbortSignal) {
+  let cancel: () => void;
+  const aborted = new Promise<never>((_, reject) => {
+    cancel = () => reject(signal.reason);
+    if (signal.aborted) cancel();
+    else signal.addEventListener("abort", cancel, { once: true });
+  });
+  try {
+    return await Promise.race([result, aborted]);
+  } finally {
+    signal.removeEventListener("abort", cancel!);
+  }
+}
+
 /**
  * One prompt, tried against each candidate until one returns text. A transient failure
  * (rate limit, 5xx, network, empty reply) is retried on the same model first, like
@@ -148,9 +163,11 @@ export async function completeWithFailover(
       );
       let failure: string;
       try {
-        const message = await registry
-          .streamSimple(model, modelContext, { signal, reasoning: observerReasoning(model) })
-          .result();
+        const stream = registry.streamSimple(model, modelContext, {
+          signal,
+          reasoning: observerReasoning(model),
+        });
+        const message = await resultUntilAbort(stream.result(), signal);
         if (message.stopReason === "error" || message.stopReason === "aborted") {
           failure = message.errorMessage ?? message.stopReason;
         } else {

@@ -12,7 +12,7 @@ A fresh off session has ordinary Pi requests. After publication, pausing preserv
 
 ## Publication and recovery
 
-- At turn boundaries OM prepares ordered observations every 6k new tokens, ramping to 3k. One background worker can continue through idle. At 60k unprepared tokens, Pi can wait for catch-up on already-read history. Prepared history still counts toward pending tokens. Catch-up alone does not publish.
+- At turn boundaries OM prepares ordered observations every 6k new tokens, ramping to 3k. At 60k unprepared tokens OM starts the same background worker as soon as a request arrives. With room in context you can keep working while it prepares batches in order, even across idle periods. Prepared history still counts toward pending tokens. Catch-up alone does not publish.
 - The first provider request after `agent_settled` or resume can publish prepared history when the provider changes, the prompt cache expires or pending history reaches 100k, in that order. A Minion return while idle qualifies. Retries and in-run packets leave the prefix alone. OM aims to retain about 2k raw tokens. Reflection prepares from 20k observation tokens, becomes eligible at 40k and may block for preparation at 44k.
 - Every outgoing request checks visible input including effective prompt sections, tools, memory, images and retained instructions. Pressure can publish immediately and catch up on additional read history. The trigger is 200k or the model window minus a reserve, whichever is smaller. The reserve is 20% of the window, at least 16k and at most half the window. Unknown windows use 200k. These are local o200k estimates on every model. Pinned requests and unread results may still require Pi's native fallback.
 - The latest user request stays verbatim. At each replacement OM derives the latest successful complete read of each discovered skill and each expanded `/skill:name` from branch history. Visible loads also count toward the 24k budget. Tool reads keep their call/result roles. Slash loads keep the original user skill block. Reload a named missing skill to refresh its text and priority.
@@ -51,7 +51,7 @@ A failed call falls through to the next model. With none available, OM turns its
 
 ## Visibility
 
-The footer shows pending history, active observation size, work in progress and failures. Expand ordinary activation and reflection entries to inspect the text. `/om` and `PI_OM_TRACE` show mode, trigger, pending and unbuffered counts, estimated visible input before and after, skill retention and waits. Usage comes from assistant messages when supplied. Treat traces as sensitive session diagnostics.
+The footer shows pending history, active observation size, work in progress and failures. When OM has to wait, it shows the reason and updates the unprepared token count after each batch. Cancel the run to stop the wait. Completed chunks remain available for the next request. Expand ordinary activation and reflection entries to inspect the text. `/om` and `PI_OM_TRACE` show mode, trigger, pending and unbuffered counts, estimated visible input before and after, skill retention and waits. Usage comes from assistant messages when supplied. Treat traces as sensitive session diagnostics.
 
 ## Upstream sync
 

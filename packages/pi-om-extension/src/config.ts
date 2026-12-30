@@ -6,7 +6,7 @@ export interface ResolvedOMConfig {
   bufferTokens: number;
   /** Raw message tokens kept when buffered chunks activate. */
   retentionFloor: number;
-  /** Unbuffered tokens that trigger catch-up. */
+  /** Legacy name: unprepared tokens that start background work at request time. */
   observationBlockAfter: number;
   /** Prior observation tokens the observer sees. */
   previousObserverTokens: number;

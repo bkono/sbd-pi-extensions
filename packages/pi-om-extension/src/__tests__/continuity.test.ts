@@ -401,6 +401,7 @@ it("chains prior observations while catching up, without publishing them", async
   append(s, user("long assignment"));
   for (let i = 0; i < 6; i++) append(s, assistantText(textOf(10500)));
   await om.onTurnEnd({ contextEntries: h.projection() }, h);
+  await om.settled();
   expect(registry.calls[1]?.user).toContain("User asked to fix auth bug");
   expect(replayState(s.getBranch()).activated).toEqual([]);
 });
